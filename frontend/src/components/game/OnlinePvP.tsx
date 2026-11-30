@@ -31,6 +31,8 @@ export function OnlinePvP() {
         opponent={o.opponent}
         error={o.error}
         rated={o.gameRated}
+        tournament={!!o.tournamentId}
+        tournamentOver={o.tournamentOver}
         startedAt={o.searchStartedAt}
         onCancel={() => o.cancelSearch()}
         onHome={() => { o.leave(); navigate('/'); }}
@@ -42,6 +44,8 @@ export function OnlinePvP() {
   if (!o.game) return null;
 
   const goHome = () => { o.leave(); navigate('/'); };
+  // Tournoi (#345) : « partie suivante » reprend la file du tournoi.
+  const rematchLabel = o.tournamentId ? 'Partie suivante' : undefined;
 
   const controller: GameController = {
     game: o.game,
@@ -66,6 +70,7 @@ export function OnlinePvP() {
       nextHand: o.nextHand,
       rematch: () => { if (token) o.rematch(token); },
       home: goHome,
+      rematchLabel,
     },
   };
 
@@ -80,6 +85,7 @@ export function OnlinePvP() {
       )}
       {o.status === 'over' && o.cancelled && (
         <CancelledEnd
+          rematchLabel={rematchLabel}
           onRematch={token ? () => o.rematch(token) : null}
           onHome={goHome}
         />
@@ -89,6 +95,7 @@ export function OnlinePvP() {
           youWin={o.forfeit.youWin}
           reason={o.forfeit.reason}
           opponent={o.opponent}
+          rematchLabel={rematchLabel}
           onRematch={token ? () => o.rematch(token) : null}
           onHome={goHome}
         />
@@ -131,7 +138,7 @@ function OpponentGoneBanner({ opponent, deadline }: { opponent: string | null; d
 }
 
 // Match annulé (#228) : aucun des deux joueurs n'a coupé à temps.
-function CancelledEnd({ onRematch, onHome }: { onRematch: (() => void) | null; onHome: () => void }) {
+function CancelledEnd({ onRematch, onHome, rematchLabel = '⚔ Rejouer' }: { onRematch: (() => void) | null; onHome: () => void; rematchLabel?: string }) {
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 80,
@@ -146,7 +153,7 @@ function CancelledEnd({ onRematch, onHome }: { onRematch: (() => void) | null; o
           Aucun des deux joueurs n'a coupé à temps. La partie ne compte pas : votre classement Elo ne change pas.
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {onRematch && <button className="btn btn--gold btn--full" onClick={onRematch}>⚔ Rejouer</button>}
+          {onRematch && <button className="btn btn--gold btn--full" onClick={onRematch}>{rematchLabel}</button>}
           <button className="btn btn--ghost btn--full" onClick={onHome}>Retour à l'accueil</button>
         </div>
       </div>
@@ -156,11 +163,12 @@ function CancelledEnd({ onRematch, onHome }: { onRematch: (() => void) | null; o
 
 // Fin de match par forfait (abandon volontaire ou déconnexion prolongée).
 function ForfeitEnd({
-  youWin, reason, opponent, onRematch, onHome,
+  youWin, reason, opponent, onRematch, onHome, rematchLabel = '⚔ Rejouer',
 }: {
   youWin: boolean;
   reason: 'abandon' | 'timeout';
   opponent: string | null;
+  rematchLabel?: string;
   onRematch: (() => void) | null;
   onHome: () => void;
 }) {
@@ -183,7 +191,7 @@ function ForfeitEnd({
         </h2>
         <p className="dialog-text" style={{ marginBottom: 20 }}>{detail} Votre classement Elo a été mis à jour.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {onRematch && <button className="btn btn--gold btn--full" onClick={onRematch}>⚔ Rejouer</button>}
+          {onRematch && <button className="btn btn--gold btn--full" onClick={onRematch}>{rematchLabel}</button>}
           <button className="btn btn--ghost btn--full" onClick={onHome}>Retour à l'accueil</button>
         </div>
       </div>
@@ -192,12 +200,14 @@ function ForfeitEnd({
 }
 
 function Waiting({
-  status, opponent, error, rated, startedAt, onCancel, onHome,
+  status, opponent, error, rated, tournament, tournamentOver, startedAt, onCancel, onHome,
 }: {
   status: 'searching' | 'found' | 'error';
   opponent: string | null;
   error: string | null;
   rated: boolean | null;
+  tournament: boolean;
+  tournamentOver: boolean;
   startedAt: number | null;
   onCancel: () => void;
   onHome: () => void;
@@ -224,9 +234,13 @@ function Waiting({
               border: '3px solid rgba(201,161,74,.25)', borderTopColor: 'var(--gold)',
               animation: 'lc-spin 0.8s linear infinite',
             }} />
-            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '0 0 8px' }}>Recherche d'un adversaire…</h2>
+            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '0 0 8px' }}>
+              {tournament ? 'Tournoi : recherche d’un adversaire…' : 'Recherche d\'un adversaire…'}
+            </h2>
             <p className="dialog-text" style={{ marginBottom: 20 }}>
-              On vous met en relation avec un joueur de niveau proche. {elapsed}s
+              {tournament
+                ? 'Vous affronterez le prochain inscrit disponible, si possible un autre que votre dernier adversaire.'
+                : 'On vous met en relation avec un joueur de niveau proche.'} {elapsed}s
             </p>
             <button className="btn btn--ghost btn--full" onClick={onCancel}>Annuler</button>
           </>
@@ -237,14 +251,14 @@ function Waiting({
             <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '0 0 8px' }}>Adversaire trouvé&nbsp;!</h2>
             <p className="dialog-text">
               {opponent ? `Face à ${opponent}` : 'Préparation de la partie…'}
-              {rated === false ? ' · partie amicale' : rated === true ? ' · partie classée' : ''}
+              {tournament ? ' · partie de tournoi' : rated === false ? ' · partie amicale' : rated === true ? ' · partie classée' : ''}
             </p>
           </>
         )}
         {status === 'error' && (
           <>
-            <div style={{ fontSize: 40, marginBottom: 10 }}>⚠️</div>
-            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 24, margin: '0 0 8px' }}>Connexion interrompue</h2>
+            <div style={{ fontSize: 40, marginBottom: 10 }}>{tournamentOver ? '🏁' : '⚠️'}</div>
+            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 24, margin: '0 0 8px' }}>{tournamentOver ? 'Tournoi terminé' : 'Connexion interrompue'}</h2>
             <p className="dialog-text" style={{ marginBottom: 20 }}>{error ?? 'Une erreur est survenue.'}</p>
             <button className="btn btn--gold btn--full" onClick={onHome}>Retour à l'accueil</button>
           </>

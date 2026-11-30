@@ -35,9 +35,9 @@ async function save(session) {
 }
 
 /** Crée une session, la persiste et l'attribue à une instance propriétaire. */
-async function createSession({ players, variant = 'classic', target = 3, rated = true, clockOptions, owner = instanceId }) {
+async function createSession({ players, variant = 'classic', target = 3, rated = true, clockOptions, tournamentId = null, owner = instanceId }) {
   const id = randomUUID();
-  const session = new GameSession({ id, players, variant, target, rated, clockOptions });
+  const session = new GameSession({ id, players, variant, target, rated, clockOptions, tournamentId });
   const pipe = getClient().multi();
   pipe.set(K.sess(id), JSON.stringify(session.toJSON()));
   pipe.set(K.owner(id), owner);

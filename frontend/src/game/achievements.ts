@@ -35,4 +35,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { code: 'chouine-faite',     label: 'Chouine !',          description: 'Réaliser une chouine en partie classée.', icon: '🦉' },
   // Invitations
   { code: 'ambassadeur',       label: 'Ambassadeur',        description: 'Un ami invité a rejoint La Chouine.',     icon: '🤝' },
+  // Tournois
+  { code: 'vainqueur-tournoi', label: 'Vainqueur de tournoi', description: 'Remporter un tournoi en ligne.',        icon: '🏅' },
 ];

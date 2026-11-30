@@ -11,6 +11,7 @@ const redis = require('./redis/client');
 const { query, pool } = require('./db');
 const { createShutdown } = require('./shutdown');
 const { purgeOldIps } = require('./services/visits');
+const tournaments = require('./services/tournaments');
 
 const server = http.createServer(app);
 let realtime = null; // serveur temps réel, arrêté avec le reste (#237)
@@ -30,7 +31,14 @@ let realtime = null; // serveur temps réel, arrêté avec le reste (#237)
   // Transport temps-réel PvP (WebSocket sur /ws), greffé sur le même serveur HTTP.
   // validateUser : refuse les tokens révoqués (version de token, #117).
   // currentTokenVersions : ferme les sockets ouverts avant une révocation (#232).
-  realtime = await attachWebSocketServer(server, { validateUser: checkTokenVersion, currentTokenVersions });
+  // tournamentTick : rappels et clôture des tournois (#345), sous le verrou du sweep.
+  realtime = await attachWebSocketServer(server, {
+    validateUser: checkTokenVersion,
+    currentTokenVersions,
+    tournamentTick: (o) => tournaments.tick({
+      ...o, log: (err, id) => logger.error({ err, tournamentId: id }, 'tournoi : rappel par email échoué'),
+    }),
+  });
 
   server.listen(config.port, () => {
     logger.info({ port: config.port, env: config.nodeEnv }, 'Serveur démarré');

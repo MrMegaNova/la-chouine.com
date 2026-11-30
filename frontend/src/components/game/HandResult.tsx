@@ -16,6 +16,8 @@ interface Props {
     nextHand: () => void;
     rematch: () => void;
     home: () => void;
+    // Libellé du bouton de revanche : « Partie suivante » en tournoi (#345).
+    rematchLabel?: string;
   };
 }
 
@@ -127,7 +129,7 @@ export function HandResult({ result, game, onNext, token, userId, online }: Prop
         )}
         {matchWinner !== null ? (
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn--gold" style={{ flex: 1 }} onClick={handleRematch}>Rejouer</button>
+            <button className="btn btn--gold" style={{ flex: 1 }} onClick={handleRematch}>{online?.rematchLabel ?? 'Rejouer'}</button>
             <button className="btn btn--ghost" style={{ flex: 1 }} onClick={handleHome}>Accueil</button>
           </div>
         ) : (

@@ -5,6 +5,7 @@ import { friendsApi, type Friend } from '@/api/client';
 import { PresenceDot } from '@/components/PresenceDot';
 import { ChallengeButtons } from '@/components/game/ChallengeButtons';
 import { OnlineCta } from '@/components/online/OnlineCta';
+import { TournamentBanner } from '@/components/tournaments/TournamentBanner';
 import type { Difficulty, Variant } from '@/game/types';
 
 function BtnGroup<T extends string>({
@@ -82,6 +83,7 @@ export default function Play() {
           Lancez une partie classée contre un joueur au hasard, sans attendre.
         </p>
         <OnlineCta style={{ marginTop: 14 }} />
+        <TournamentBanner style={{ marginTop: 14 }} />
       </div>
 
       <div className="grid2" style={{ marginBottom: 18 }}>

@@ -20,7 +20,7 @@ const router = express.Router();
 router.get('/me', requireAuth, async (req, res) => {
   try {
     const { rows } = await query(
-      `SELECT u.id, u.username, u.email, u.created_at, u.avatar, u.is_admin,
+      `SELECT u.id, u.username, u.email, u.created_at, u.avatar, u.is_admin, u.tournament_emails,
               u.password_hash IS NOT NULL AS has_password,
               ARRAY(SELECT provider FROM user_identities i WHERE i.user_id = u.id ORDER BY provider) AS providers,
               u.rating_classic, u.rating_mondoubleau,
@@ -43,6 +43,8 @@ router.get('/me', requireAuth, async (req, res) => {
       // mot de passe défini ou non (sinon, « Mot de passe oublié » en crée un).
       hasPassword: u.has_password,
       providers: u.providers,
+      // Rappels par email avant un tournoi (#345).
+      tournamentEmails: u.tournament_emails,
       stats: formatStats(u),
       ratings: {
         classic: Number(u.rating_classic),
@@ -52,6 +54,21 @@ router.get('/me', requireAuth, async (req, res) => {
     });
   } catch (err) {
     req.log.error({ err }, 'GET /users/me');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// ─── PUT /api/users/me/preferences ────────────────────────────────────────────
+// Préférences du joueur : rappels par email des tournois (#345).
+
+router.put('/me/preferences', requireAuth, async (req, res) => {
+  const { tournamentEmails } = req.body || {};
+  if (typeof tournamentEmails !== 'boolean') return res.status(422).json({ error: 'Préférence invalide.' });
+  try {
+    await query(`UPDATE users SET tournament_emails = $1 WHERE id = $2`, [tournamentEmails, req.user.id]);
+    res.json({ tournamentEmails });
+  } catch (err) {
+    req.log.error({ err }, 'PUT /users/me/preferences');
     res.status(500).json({ error: 'Erreur interne.' });
   }
 });

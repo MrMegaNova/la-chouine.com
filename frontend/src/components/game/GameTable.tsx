@@ -32,6 +32,8 @@ export interface GameController {
     nextHand: () => void;
     rematch: () => void;
     home: () => void;
+    // Libellé du bouton de revanche : « Partie suivante » en tournoi (#345).
+    rematchLabel?: string;
   };
 }
 

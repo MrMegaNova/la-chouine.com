@@ -127,3 +127,36 @@ describe('onlineStore : match annulé (#228)', () => {
     expect(st.forfeit).toBeNull();
   });
 });
+
+describe('onlineStore : tournoi (#345)', () => {
+  const sent = (ws: FakeWebSocket) => ws.send.mock.calls.map(([raw]) => JSON.parse(raw as string));
+
+  it('rejoint la file du tournoi, garde le tournoi, et « partie suivante » y retourne', async () => {
+    const ws = await openSocket();
+    useOnlineStore.getState().findTournamentGame('T1', 'tok');
+    expect(sent(ws).at(-1)).toEqual({ t: 'queue', action: 'join', tournamentId: 'T1' });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'searching', tournamentId: 'T1' });
+
+    ws.onmessage?.({ data: JSON.stringify({ t: 'queue', status: 'searching', variant: 'mondoubleau', tournamentId: 'T1' }) });
+    expect(useOnlineStore.getState().variant).toBe('mondoubleau');
+    ws.onmessage?.({ data: JSON.stringify({ t: 'matchFound', sessionId: 's', opponent: 'Bob', rated: true, tournamentId: 'T1' }) });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'found', tournamentId: 'T1' });
+
+    useOnlineStore.setState({ status: 'over' });
+    useOnlineStore.getState().rematch('tok');
+    expect(sent(ws).at(-1)).toEqual({ t: 'queue', action: 'join', tournamentId: 'T1' });
+
+    // Une recherche ordinaire oublie le tournoi.
+    useOnlineStore.getState().findOpponent('classic', 'tok');
+    expect(useOnlineStore.getState().tournamentId).toBeNull();
+    expect(sent(ws).at(-1)).toEqual({ t: 'queue', action: 'join', variant: 'classic' });
+  });
+
+  it('file fermée en fin de tournoi : message de fin, sans erreur de connexion', async () => {
+    const ws = await openSocket();
+    useOnlineStore.getState().findTournamentGame('T1', 'tok');
+    ws.onmessage?.({ data: JSON.stringify({ t: 'queue', status: 'closed', reason: 'tournament-over', tournamentId: 'T1' }) });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'error', tournamentOver: true });
+    expect(useOnlineStore.getState().error).toMatch(/tournoi est terminé/);
+  });
+});

@@ -109,3 +109,48 @@ test('file (#234) : join écrit l’entrée et le ticket ensemble', async () => 
   assert.equal(await store.size('mondoubleau'), 1);
   assert.equal(await redis.hget('mm:t:u1', 'variant'), 'mondoubleau');
 });
+
+// ─── Tournois (#345) ──────────────────────────────────────────────────────────
+
+test('tournoi : file propre au tournoi, comptée, quittée et fermée', async () => {
+  await store.join({ userId: 'u1', name: 'A', rating: 1500, variant: 'classic', tournamentId: 'T1' }, 0);
+  await store.join({ userId: 'u2', name: 'B', rating: 1500, variant: 'classic' }, 0);
+  assert.equal(await store.size('classic'), 1, 'la file ordinaire ne contient pas le joueur du tournoi');
+  assert.equal(await store.tournamentSize('T1'), 1);
+  assert.equal(await store.totalSize(), 2);
+  assert.deepEqual(await store.tournamentQueues(), ['T1']);
+
+  // Passer dans la file ordinaire le retire de celle du tournoi.
+  await store.join({ userId: 'u1', name: 'A', rating: 1500, variant: 'classic' }, 0);
+  assert.equal(await store.tournamentSize('T1'), 0);
+
+  await store.join({ userId: 'u3', name: 'C', rating: 1500, variant: 'mondoubleau', tournamentId: 'T1' }, 0);
+  assert.deepEqual(await store.closeTournament('T1'), ['u3']);
+  assert.equal(await store.has('u3'), false);
+  assert.deepEqual(await store.tournamentQueues(), []);
+});
+
+test('tournoi : appariement dans la file du tournoi seulement, sans revanche immédiate', async () => {
+  const join = (userId, rating, at = 0) => store.join({ userId, name: userId, rating, variant: 'classic', tournamentId: 'T2' }, at);
+  await join('a', 1500); await join('b', 1505);
+  await store.join({ userId: 'x', name: 'x', rating: 1500, variant: 'classic' }, 0);
+  const [pair] = await store.findMatches(store.DEFAULT_PARAMS, 0);
+  assert.deepEqual(pair.map(t => t.userId).sort(), ['a', 'b']);
+  assert.equal(pair[0].tournamentId, 'T2');
+  assert.equal(await store.size('classic'), 1, 'le joueur hors tournoi attend toujours');
+
+  // a et b viennent de s'affronter : pas de revanche tout de suite...
+  await store.rememberOpponents('T2', 'a', 'b');
+  await join('a', 1500, 1000); await join('b', 1505, 1000);
+  assert.equal((await store.listTickets({ tournamentId: 'T2' })).find(t => t.userId === 'a').lastOpponent, 'b');
+  assert.deepEqual(await store.findMatches(store.DEFAULT_PARAMS, 1000), []);
+  // ... mais un troisième joueur, même plus éloigné, est préféré.
+  await join('c', 1530, 1000);
+  const [next] = await store.findMatches(store.DEFAULT_PARAMS, 1000);
+  assert.ok(next.some(t => t.userId === 'c'));
+  // Seuls depuis longtemps : la revanche est acceptée.
+  const left = (await store.listTickets({ tournamentId: 'T2' }))[0].userId;
+  await store.leave(left);
+  await join('a', 1500, 1000); await join('b', 1505, 1000);
+  assert.equal((await store.findMatches(store.DEFAULT_PARAMS, 1000 + store.DEFAULT_PARAMS.rematchAfterMs)).length, 1);
+});

@@ -40,6 +40,7 @@ export function Header() {
     <>
       <Link to="/" className={`${styles.navLink} ${isActive('/') ? styles.active : ''}`}>Accueil</Link>
       <Link to="/jouer" className={`${styles.navLink} ${isActive('/jouer') ? styles.active : ''}`}>Jouer</Link>
+      <Link to="/tournois" className={`${styles.navLink} ${isActive('/tournois') ? styles.active : ''}`}>Tournois</Link>
       {user && (
         <Link to="/amis" className={`${styles.navLink} ${isActive('/amis') ? styles.active : ''}`}>
           Amis{reqBadge}

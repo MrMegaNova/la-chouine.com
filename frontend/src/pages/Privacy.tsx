@@ -26,7 +26,9 @@ export default function Privacy() {
           forme chiffrée, illisible même pour nous), parties jouées (date, durée, résultat),
           classement, badges et amis. Ces données servent au jeu, et à des statistiques
           internes sur l'activité du site (temps de jeu, fréquentation, retour des joueurs)
-          que seul l'administrateur consulte. Elles sont conservées tant que le
+          que seul l'administrateur consulte. Si vous participez à un tournoi, votre pseudo et
+          vos résultats apparaissent dans son classement public, et vous recevez un rappel par
+          email une heure avant le début (désactivable dans votre profil). Elles sont conservées tant que le
           compte existe et sont effacées quand vous le supprimez depuis votre{' '}
           <Link to="/profil" style={LINK}>profil</Link>. Vos parties restent alors dans
           l'historique de vos adversaires sous le nom « Ancien joueur ».
