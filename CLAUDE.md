@@ -85,7 +85,7 @@ Risques connus et acceptés : le JWT reste en `localStorage` (#119, atténué pa
 
 ## Dépendances
 
-Dependabot est actif (npm ×2, docker ×3, github-actions). Les minors/patches passent normalement (PR groupées « minors-patches »). Les **majeures se traitent une par une**, avec lecture des notes de version : ne pas merger une majeure Dependabot sans vérification. `eslint-plugin-react-hooks` : ne jamais activer son preset `recommended` (règles expérimentales, voir plus haut) ; `@eslint/js` doit suivre la majeure d'ESLint. TypeScript 7 attend que `typescript-eslint` le prenne en charge (#248).
+Dependabot est actif (npm ×2, docker ×3, github-actions). Les minors/patches passent normalement (PR groupées « minors-patches »). Les **majeures se traitent une par une**, avec lecture des notes de version : ne pas merger une majeure Dependabot sans vérification. `eslint-plugin-react-hooks` : ne jamais activer son preset `recommended` (règles expérimentales, voir plus haut) ; `@eslint/js` doit suivre la majeure d'ESLint. TypeScript 7 attend que `typescript-eslint` le prenne en charge (#248). ioredis 6 attend qu'`ioredis-mock` le prenne en charge (stipsan/ioredis-mock#1500, mock incompatible même forcé) : Dependabot l'ignore (#333) ; à la reprise, garder `protocol: 2` (RESP2) dans `src/redis/client.js` et `tests/helpers/redis.js`.
 
 ## Prod
 
