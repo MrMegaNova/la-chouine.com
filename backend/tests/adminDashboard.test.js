@@ -248,6 +248,166 @@ test('la période est bornée entre 7 et 365 jours', async () => {
   assert.equal((await get('')).body.daily.length, 30);
 });
 
+// ─── Statistiques par joueur (#346) ───────────────────────────────────────────
+
+// Partie en ligne de `minutes` minutes entre deux comptes du fichier.
+const online = (winner, loser, { minutes = 10, rated = true, endReason, variant = 'classic' } = {}) => recordMatch({
+  variant, target: 3, rated, endReason, startedAt: Date.now() - minutes * 60 * 1000,
+  players: [
+    { userId: winner.id, name: winner.username, seat: 0, score: 3, won: true, facts: {} },
+    { userId: loser.id, name: loser.username, seat: 1, score: 1, won: false, facts: {} },
+  ],
+});
+
+const aiGame = (user, durationSec) => request.post('/api/games').set('Authorization', `Bearer ${user.token}`).send({
+  mode: 'ai', variant: 'mondoubleau', playerCount: 2, targetScore: 3, difficulty: 'normal', durationSec,
+  players: [{ userId: user.id, score: 1, won: false }, { guestName: 'IA', score: 3, won: true }],
+});
+
+const adminGet = (admin, path) => request.get(`/api/admin${path}`).set('Authorization', `Bearer ${admin.token}`);
+// Joueurs de ce processus seulement : le `_` du préfixe est cherché tel quel.
+const MINE = `q=adm_${process.pid}_`;
+
+test('statistiques par joueur : session puis droit administrateur exigés', async () => {
+  const player = await createUser();
+  assert.equal((await request.get('/api/admin/players')).status, 401);
+  assert.equal((await request.get(`/api/admin/players/${player.id}`)).status, 401);
+  assert.equal((await adminGet(player, '/players')).status, 403);
+  assert.equal((await adminGet(player, `/players/${player.id}`)).status, 403);
+});
+
+test('la fin d’une partie en ligne est enregistrée', async () => {
+  const [a, b] = [await createUser(), await createUser()];
+  await online(a, b, { endReason: 'abandon' });
+  await online(a, b, { endReason: 'n’importe quoi' });
+  await online(a, b, {});
+  const { rows } = await pool.query(
+    `SELECT g.end_reason FROM games g JOIN game_players gp ON gp.game_id = g.id
+     WHERE gp.user_id = $1 ORDER BY g.end_reason`, [a.id]);
+  assert.deepEqual(rows.map(r => r.end_reason), ['abandon', 'normal', 'normal']);
+});
+
+test('tableau des joueurs : temps de jeu, parties par type et variante, Elo', async () => {
+  const admin = await createUser({ admin: true });
+  const [a, b, idle] = [await createUser(), await createUser(), await createUser()];
+  await online(a, b, { minutes: 12 });                        // classée
+  await online(b, a, { minutes: 20, rated: false });          // amicale
+  assert.equal((await aiGame(a, 8 * 60)).status, 201);        // contre l'ordinateur
+
+  const res = await adminGet(admin, `/players?days=7&${MINE}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.total, 4, 'tous les comptes, même sans partie');
+  assert.equal(res.body.sort, 'minutes');
+  // Plus de temps de jeu d'abord ; à égalité (0 min), ordre alphabétique.
+  assert.deepEqual(res.body.players.map(p => p.username),
+    [a.username, b.username, ...[admin.username, idle.username].sort()]);
+
+  const [pa, pb] = res.body.players;
+  assert.equal(pa.username, a.username);
+  assert.equal(pa.games, 3);
+  assert.equal(pa.minutes, 40);
+  assert.equal(pa.averageMinutes, 13.3);
+  assert.deepEqual(pa.byKind, { ranked: 1, friendly: 1, ai: 1, local: 0 });
+  assert.deepEqual(pa.byVariant, { classic: 2, mondoubleau: 1 });
+  assert.deepEqual([pa.wins, pa.losses], [1, 2]);
+  assert.ok(pa.ratings.classic > 1500, 'Elo gagné en classée');
+  assert.equal(pa.ratings.mondoubleau, 1500);
+  assert.ok(pa.lastGame);
+  assert.equal(pb.minutes, 32);
+  assert.deepEqual(pb.byKind, { ranked: 1, friendly: 1, ai: 0, local: 0 });
+
+  const none = res.body.players.find(p => p.username === idle.username);
+  assert.deepEqual([none.games, none.minutes, none.averageMinutes, none.lastGame], [0, 0, null, null]);
+});
+
+test('tableau des joueurs : tri, pagination et recherche', async () => {
+  const admin = await createUser({ admin: true });
+  const [a, b] = [await createUser(), await createUser()];
+  await online(a, b, { minutes: 5 });
+
+  const byName = await adminGet(admin, `/players?days=7&${MINE}&sort=username&dir=asc`);
+  const names = byName.body.players.map(p => p.username);
+  assert.deepEqual(names, [...names].sort((x, y) => x.localeCompare(y)));
+  assert.equal(byName.body.dir, 'asc');
+
+  // Tri inconnu : temps de jeu, décroissant.
+  const fallback = await adminGet(admin, `/players?days=7&${MINE}&sort=password_hash;--`);
+  assert.equal(fallback.body.sort, 'minutes');
+  assert.equal(fallback.body.dir, 'desc');
+
+  const one = await adminGet(admin, `/players?days=7&q=${b.username}`);
+  assert.deepEqual(one.body.players.map(p => p.username), [b.username]);
+  // Les jokers de LIKE ne sont pas interprétés.
+  assert.equal((await adminGet(admin, '/players?days=7&q=%25')).body.total, 0);
+
+  const page2 = await adminGet(admin, `/players?days=7&${MINE}&page=2`);
+  assert.equal(page2.body.page, 2);
+  assert.deepEqual(page2.body.players, []);
+  assert.equal(page2.body.total, 3);
+});
+
+test('fiche d’un joueur : temps de jeu par jour et dernières parties', async () => {
+  const admin = await createUser({ admin: true });
+  const [a, b] = [await createUser(), await createUser()];
+  await online(a, b, { minutes: 12, endReason: 'timeout' });
+  assert.equal((await aiGame(a, 6 * 60)).status, 201);
+
+  const res = await adminGet(admin, `/players/${a.id}?days=7`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.player.username, a.username);
+  assert.equal(res.body.daily.length, 7);
+  assert.deepEqual(res.body.daily[6], { day: res.body.daily[6].day, games: 2, minutes: 18 });
+
+  const [ai, match] = res.body.recentGames;
+  assert.deepEqual(
+    { kind: ai.kind, variant: ai.variant, minutes: ai.minutes, won: ai.won, opponents: ai.opponents, ratingDelta: ai.ratingDelta },
+    { kind: 'ai', variant: 'mondoubleau', minutes: 6, won: false, opponents: 'IA', ratingDelta: null });
+  assert.equal(match.kind, 'ranked');
+  assert.equal(match.endReason, 'timeout');
+  assert.equal(match.opponents, b.username);
+  assert.ok(match.ratingDelta > 0);
+
+  assert.equal((await adminGet(admin, '/players/pas-un-uuid')).status, 404);
+  assert.equal((await adminGet(admin, '/players/00000000-0000-4000-8000-000000000000')).status, 404);
+});
+
+test('affluence, rétention, répartition du temps de jeu et fins de partie', async () => {
+  const admin = await createUser({ admin: true });
+  const [a, b] = [await createUser(), await createUser()];
+  // Inscrit il y a 10 jours, revenu jouer aujourd'hui.
+  await pool.query(`UPDATE users SET created_at = NOW() - INTERVAL '10 days' WHERE id = $1`, [a.id]);
+  await online(a, b, { minutes: 15, endReason: 'abandon' });
+  // Partie d'hier, commencée à 21 h 10 (heure de Paris).
+  const { gameId } = await online(b, a, { minutes: 5 });
+  const when = await pool.query(`
+    UPDATE games SET
+      created_at = (((NOW() AT TIME ZONE 'Europe/Paris')::date - 1 + TIME '21:10') AT TIME ZONE 'Europe/Paris'),
+      ended_at   = (((NOW() AT TIME ZONE 'Europe/Paris')::date - 1 + TIME '21:25') AT TIME ZONE 'Europe/Paris')
+    WHERE id = $1
+    RETURNING EXTRACT(ISODOW FROM created_at AT TIME ZONE 'Europe/Paris')::int AS dow`, [gameId]);
+
+  const d = (await adminGet(admin, '/dashboard?days=30')).body;
+  const cell = d.heatmap.find(c => c.dow === when.rows[0].dow && c.hour === 21);
+  assert.ok(cell && cell.games >= 1 && cell.online >= 1, 'partie d’hier à 21 h');
+
+  const week = await pool.query(
+    `SELECT date_trunc('week', created_at AT TIME ZONE 'Europe/Paris')::date::text AS w FROM users WHERE id = $1`, [a.id]);
+  const cohort = d.retention.find(r => r.week === week.rows[0].w);
+  assert.ok(cohort, 'semaine d’inscription présente');
+  assert.ok(cohort.d1.returned >= 1 && cohort.d7.returned >= 1);
+  assert.ok(cohort.d1.eligible >= cohort.d1.returned);
+  // Personne de cette semaine n'a encore 30 jours d'ancienneté.
+  assert.deepEqual(cohort.d30, { eligible: 0, returned: 0 });
+  // Inscrits du jour : pas encore mesurables à J+1.
+  const thisWeek = d.retention.at(-1);
+  assert.ok(thisWeek.signups >= 2);
+
+  const buckets = d.playTime.players;
+  assert.ok(buckets.under10 + buckets.under60 + buckets.under300 + buckets.over300 >= 2);
+  assert.ok(buckets.under60 >= 2, 'a et b ont joué 20 minutes');
+  assert.ok(d.onlineEnds.abandon >= 1 && d.onlineEnds.normal >= 1);
+});
+
 // ─── Géolocalisation (MaxMind puis DB-IP) ─────────────────────────────────────
 
 test('la base MaxMind passe avant DB-IP, DB-IP sert de secours', () => {

@@ -298,6 +298,7 @@ test('chouine gagnante qui atteint l’objectif → match terminé + outcome', (
   assert.equal(sess.finished, true);
   const outcome = sess.getMatchOutcome();
   assert.equal(outcome.variant, 'classic');
+  assert.equal(outcome.endReason, 'normal');
   assert.equal(outcome.players.find(x => x.userId === 'u1').won, true);
   assert.equal(outcome.players.find(x => x.userId === 'u2').won, false);
   assert.equal(outcome.players.find(x => x.userId === 'u1').score, 3);
@@ -311,6 +312,7 @@ test('forfeit : l’adversaire gagne, défaite Elo pleine pour l’abandonnant',
   assert.deepEqual(sess.matchResult.forfeit, { by: 0, reason: 'abandon' });
 
   const outcome = sess.getMatchOutcome();
+  assert.equal(outcome.endReason, 'abandon', 'fin de partie enregistrée (#346)');
   assert.equal(outcome.players.find(x => x.userId === 'u1').won, false);
   assert.equal(outcome.players.find(x => x.userId === 'u2').won, true);
 
