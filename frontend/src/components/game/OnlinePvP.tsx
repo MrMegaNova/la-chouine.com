@@ -36,6 +36,7 @@ export function OnlinePvP() {
         startedAt={o.searchStartedAt}
         onCancel={() => o.cancelSearch()}
         onHome={() => { o.leave(); navigate('/'); }}
+        onStandings={o.tournamentId ? () => { const id = o.tournamentId; o.leave(); navigate(`/tournois/${id}`); } : null}
       />
     );
   }
@@ -200,7 +201,7 @@ function ForfeitEnd({
 }
 
 function Waiting({
-  status, opponent, error, rated, tournament, tournamentOver, startedAt, onCancel, onHome,
+  status, opponent, error, rated, tournament, tournamentOver, startedAt, onCancel, onHome, onStandings,
 }: {
   status: 'searching' | 'found' | 'error';
   opponent: string | null;
@@ -208,6 +209,7 @@ function Waiting({
   rated: boolean | null;
   tournament: boolean;
   tournamentOver: boolean;
+  onStandings: (() => void) | null;
   startedAt: number | null;
   onCancel: () => void;
   onHome: () => void;
@@ -260,7 +262,10 @@ function Waiting({
             <div style={{ fontSize: 40, marginBottom: 10 }}>{tournamentOver ? '🏁' : '⚠️'}</div>
             <h2 style={{ fontFamily: 'var(--serif)', fontSize: 24, margin: '0 0 8px' }}>{tournamentOver ? 'Tournoi terminé' : 'Connexion interrompue'}</h2>
             <p className="dialog-text" style={{ marginBottom: 20 }}>{error ?? 'Une erreur est survenue.'}</p>
-            <button className="btn btn--gold btn--full" onClick={onHome}>Retour à l'accueil</button>
+            {tournamentOver && onStandings && (
+              <button className="btn btn--gold btn--full" style={{ marginBottom: 10 }} onClick={onStandings}>Voir le classement</button>
+            )}
+            <button className={`btn ${tournamentOver && onStandings ? 'btn--ghost' : 'btn--gold'} btn--full`} onClick={onHome}>Retour à l'accueil</button>
           </>
         )}
       </div>

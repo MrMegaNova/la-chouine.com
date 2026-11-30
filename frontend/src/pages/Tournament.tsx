@@ -112,12 +112,14 @@ export default function Tournament() {
         {actionError && <p className="form-error" role="alert">{actionError}</p>}
         {open && token && !running && t.registered && (
           <p className="note" style={{ margin: '8px 0 0' }}>
-            Vous recevrez un rappel par email une heure avant le début (désactivable dans votre <Link to="/profil" style={{ color: 'var(--gold-soft)' }}>profil</Link>).
+            {user?.tournamentEmails === false
+              ? <>Les rappels par email sont désactivés dans votre <Link to="/profil" style={{ color: 'var(--gold-soft)' }}>profil</Link>.</>
+              : <>Vous recevrez un rappel par email une heure avant le début (désactivable dans votre <Link to="/profil" style={{ color: 'var(--gold-soft)' }}>profil</Link>).</>}
           </p>
         )}
         {running && me && (
           <p className="note" style={{ margin: '8px 0 0' }}>
-            Votre tournoi : {me.rank}ᵉ · {me.points} pts · {me.games} partie{me.games > 1 ? 's' : ''}
+            Votre tournoi : {me.rank === 1 ? '1ᵉʳ' : `${me.rank}ᵉ`} · {me.points} pts · {me.games} partie{me.games > 1 ? 's' : ''}
           </p>
         )}
       </div>
@@ -127,7 +129,8 @@ export default function Tournament() {
       </div>
 
       <h2 style={{ fontFamily: 'var(--serif)', fontSize: 24, margin: '26px 0 12px' }}>
-        Classement {running && <span className="note">· mis à jour en direct</span>}
+        {t.phase === 'upcoming' ? `Inscrits (${t.standings.length})` : 'Classement'}
+        {running && <span className="note"> · mis à jour en direct</span>}
       </h2>
       {t.standings.length === 0 ? (
         <div className="list-empty">Aucun inscrit pour l’instant.</div>
@@ -135,17 +138,18 @@ export default function Tournament() {
         <div style={{ overflowX: 'auto' }}>
           <table className="admin-table tournament-standings">
             <thead>
-              <tr><th>#</th><th>Joueur</th><th>Points</th><th>Parties</th><th>Victoires</th><th>Chouines</th></tr>
+              <tr><th>#</th><th>Joueur</th><th>Points</th><th>Parties</th><th className="wide-only">Victoires</th><th className="wide-only">Chouines</th></tr>
             </thead>
             <tbody>
               {t.standings.map(s => (
                 <tr key={s.userId} className={s.userId === user?.id ? 'is-me' : undefined}>
-                  <td>{s.games > 0 && s.rank <= 3 && t.phase === 'finished' ? ['🥇', '🥈', '🥉'][s.rank - 1] : s.rank}</td>
+                  {/* Pas de rang sans partie jouée : un inscrit absent n'est pas « 1ᵉʳ ». */}
+                  <td>{s.games === 0 ? '—' : s.rank <= 3 && t.phase === 'finished' ? ['🥇', '🥈', '🥉'][s.rank - 1] : s.rank}</td>
                   <td><Link to={`/joueur/${s.userId}`} style={{ color: 'var(--cream)' }}>{s.username}</Link></td>
                   <td><b>{s.points}</b></td>
                   <td>{s.games}</td>
-                  <td>{s.wins}</td>
-                  <td>{s.chouines}</td>
+                  <td className="wide-only">{s.wins}</td>
+                  <td className="wide-only">{s.chouines}</td>
                 </tr>
               ))}
             </tbody>

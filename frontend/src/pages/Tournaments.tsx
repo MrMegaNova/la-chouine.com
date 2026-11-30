@@ -89,20 +89,19 @@ export default function Tournaments() {
             </div>
           )}
 
-          {data.past.length > 0 && (
+          {/* Palmarès : seulement les tournois où au moins une partie a été jouée. */}
+          {data.past.some(t => t.podium.length > 0) && (
             <>
               <h2 style={{ fontFamily: 'var(--serif)', fontSize: 24, margin: '30px 0 12px' }}>Palmarès</h2>
               <div className="list">
-                {data.past.map(t => (
+                {data.past.filter(t => t.podium.length > 0).map(t => (
                   <div key={t.id} className="list-row">
                     <div className="list-row__avatar" aria-hidden>🏁</div>
                     <div className="list-row__meta">
                       <b className="list-row__name">{t.title}</b>
                       <span className="list-row__sub">
                         {formatWhen(t.startsAt)} · {VARIANT_LABELS[t.variant]}
-                        {t.podium.length > 0
-                          ? ` · ${t.podium.map(p => `${MEDALS[p.rank - 1]} ${p.username} (${p.points} pts)`).join('  ')}`
-                          : ' · aucune partie jouée'}
+                        {` · ${t.podium.map(p => `${MEDALS[p.rank - 1]} ${p.username} (${p.points} pts)`).join('  ')}`}
                       </span>
                     </div>
                     <div className="list-row__actions">

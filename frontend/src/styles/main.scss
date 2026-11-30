@@ -530,6 +530,8 @@
 .tournament-standings {
   font-size: var(--fs-body);
   tr.is-me td { background: rgba(201, 161, 74, 0.14); }
+  // Sur téléphone : rang, joueur, points, parties suffisent (pas de défilement).
+  @media (max-width: 520px) { .wide-only { display: none; } }
 }
 .admin-tournament-form {
   display: grid;
