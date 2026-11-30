@@ -130,11 +130,12 @@ describe('onlineStore : match annulé (#228)', () => {
 
 describe('onlineStore : tournoi (#345)', () => {
   const sent = (ws: FakeWebSocket) => ws.send.mock.calls.map(([raw]) => JSON.parse(raw as string));
+  const lastSent = (ws: FakeWebSocket) => { const all = sent(ws); return all[all.length - 1]; };
 
   it('rejoint la file du tournoi, garde le tournoi, et « partie suivante » y retourne', async () => {
     const ws = await openSocket();
     useOnlineStore.getState().findTournamentGame('T1', 'tok');
-    expect(sent(ws).at(-1)).toEqual({ t: 'queue', action: 'join', tournamentId: 'T1' });
+    expect(lastSent(ws)).toEqual({ t: 'queue', action: 'join', tournamentId: 'T1' });
     expect(useOnlineStore.getState()).toMatchObject({ status: 'searching', tournamentId: 'T1' });
 
     ws.onmessage?.({ data: JSON.stringify({ t: 'queue', status: 'searching', variant: 'mondoubleau', tournamentId: 'T1' }) });
@@ -144,12 +145,12 @@ describe('onlineStore : tournoi (#345)', () => {
 
     useOnlineStore.setState({ status: 'over' });
     useOnlineStore.getState().rematch('tok');
-    expect(sent(ws).at(-1)).toEqual({ t: 'queue', action: 'join', tournamentId: 'T1' });
+    expect(lastSent(ws)).toEqual({ t: 'queue', action: 'join', tournamentId: 'T1' });
 
     // Une recherche ordinaire oublie le tournoi.
     useOnlineStore.getState().findOpponent('classic', 'tok');
     expect(useOnlineStore.getState().tournamentId).toBeNull();
-    expect(sent(ws).at(-1)).toEqual({ t: 'queue', action: 'join', variant: 'classic' });
+    expect(lastSent(ws)).toEqual({ t: 'queue', action: 'join', variant: 'classic' });
   });
 
   it('file fermée en fin de tournoi : message de fin, sans erreur de connexion', async () => {
