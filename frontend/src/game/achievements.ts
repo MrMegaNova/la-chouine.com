@@ -36,5 +36,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   // Invitations
   { code: 'ambassadeur',       label: 'Ambassadeur',        description: 'Un ami invité a rejoint La Chouine.',     icon: '🤝' },
   // Tournois
+  { code: 'participant-tournoi', label: 'Participant',      description: 'Jouer une partie de tournoi en ligne.',   icon: '🎟️' },
   { code: 'vainqueur-tournoi', label: 'Vainqueur de tournoi', description: 'Remporter un tournoi en ligne.',        icon: '🏅' },
 ];

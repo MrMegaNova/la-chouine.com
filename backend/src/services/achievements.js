@@ -52,7 +52,8 @@ const CATALOG = [
   // ── Invitations (événementiel, à la vérification de l'email de l'invité, #295) ──
   { code: 'ambassadeur',       label: 'Ambassadeur',       description: 'Un ami invité a rejoint La Chouine.',        icon: '🤝', event: true },
 
-  // ── Tournois (événementiel, à la clôture du tournoi, #345) ──
+  // ── Tournois (événementiels, #345) : première partie jouée, puis victoire à la clôture ──
+  { code: 'participant-tournoi', label: 'Participant',      description: 'Jouer une partie de tournoi en ligne.',      icon: '🎟️', event: true },
   { code: 'vainqueur-tournoi', label: 'Vainqueur de tournoi', description: 'Remporter un tournoi en ligne.',             icon: '🏅', event: true },
 ];
 

@@ -220,6 +220,13 @@ test('une partie de tournoi rapporte des points et compte pour l’Elo', async (
   assert.deepEqual(s.map(x => [x.username, x.points, x.games, x.wins, x.chouines]),
     [[a.username, 3, 2, 1, 1], [b.username, 2, 2, 1, 0]]);
   assert.deepEqual(s.map(x => x.rank), [1, 2]);
+
+  // Badge de participation pour les deux joueurs, pas pour un simple inscrit.
+  const idle = await createUser();
+  await t.register(id, idle.id);
+  const badges = await pool.query(
+    `SELECT user_id FROM user_achievements WHERE code = 'participant-tournoi' AND user_id = ANY($1::uuid[])`, [[a.id, b.id, idle.id]]);
+  assert.deepEqual(badges.rows.map(r => r.user_id).sort(), [a.id, b.id].sort());
 });
 
 test('clôture : attend la fin des parties, badge au vainqueur, tournoi suivant', async () => {

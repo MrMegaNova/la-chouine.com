@@ -109,9 +109,11 @@ async function recordMatch(outcome) {
     const tournament = await client.query(`SELECT tournament_id FROM games WHERE id = $1`, [gameId]);
     const tournamentId = tournament.rows[0].tournament_id;
     if (tournamentId) {
-      await tournaments.recordResult(client, tournamentId, rated
-        .filter(pl => before.has(pl.userId))
+      const present = rated.filter(pl => before.has(pl.userId));
+      await tournaments.recordResult(client, tournamentId, present
         .map(pl => ({ userId: pl.userId, won: pl.won === true, chouine: !!(pl.facts && pl.facts.chouine) })));
+      // Badge de participation : à la première partie jouée, pas à l'inscription.
+      for (const pl of present) await awardFact(client, pl.userId, 'participant-tournoi');
     }
 
     return { gameId, ratings: updated ? ratings : null };
