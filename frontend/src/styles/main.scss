@@ -354,6 +354,49 @@
   td:not(:first-child), th:not(:first-child) { font-variant-numeric: tabular-nums; }
 }
 
+// Statistiques par joueur (#346).
+.admin-players {
+  th { white-space: nowrap; position: sticky; top: 0; background: #0c2018; z-index: 1; }
+  td { white-space: nowrap; }
+  tr.is-selected td { background: rgba(201, 161, 74, 0.12); }
+}
+.admin-sort, .admin-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.admin-sort { font-weight: 600; color: var(--cream-2); }
+.admin-sort:hover, .admin-link:hover { color: var(--gold-soft); }
+.admin-link { color: var(--gold-soft); text-decoration: underline; text-underline-offset: 3px; }
+.admin-sort:focus-visible, .admin-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.admin-search {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  .field { margin: 0; }
+  input { min-height: 36px; padding: 6px 10px; width: 180px; }
+}
+.admin-sheet {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: rgba(8, 23, 16, 0.45);
+}
+.admin-heatmap {
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: 14px;
+  th { color: var(--cream-2); font-weight: 400; text-align: left; white-space: nowrap; padding: 0 4px 0 0; }
+  thead th { text-align: left; padding: 0 0 2px; }
+  td { width: 18px; min-width: 14px; height: 18px; padding: 0; border-radius: 3px; background: rgba(244, 235, 214, 0.05); }
+  td span { display: block; width: 100%; height: 100%; border-radius: 3px; }
+}
+
 // ─── Démonstrations de la page Règles (#70) ──────────────────────────────────
 .rule-demo {
   border: 1px solid var(--line);

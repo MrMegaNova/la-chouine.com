@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { niceMax, shortDay } from './scale';
+import { formatDuration, heatAlpha, niceMax, percent, shortDay } from './scale';
 
 describe('échelles du tableau de bord (#311)', () => {
   it('arrondit le haut de l’axe', () => {
@@ -14,5 +14,26 @@ describe('échelles du tableau de bord (#311)', () => {
 
   it('formate les jours', () => {
     expect(shortDay('2026-11-06')).toBe('06/11');
+  });
+
+  it('formate les durées (#346)', () => {
+    expect(formatDuration(0)).toBe('0 min');
+    expect(formatDuration(45)).toBe('45 min');
+    expect(formatDuration(60)).toBe('1 h 00');
+    expect(formatDuration(125)).toBe('2 h 05');
+  });
+
+  it('calcule un pourcentage, null sans dénominateur', () => {
+    expect(percent(1, 3)).toBe(33);
+    expect(percent(0, 4)).toBe(0);
+    expect(percent(0, 0)).toBeNull();
+  });
+
+  it('dose l’intensité de la carte de chaleur', () => {
+    expect(heatAlpha(0, 10)).toBe(0);
+    expect(heatAlpha(5, 0)).toBe(0);
+    expect(heatAlpha(1, 100)).toBeCloseTo(0.16);
+    expect(heatAlpha(10, 10)).toBe(1);
+    expect(heatAlpha(20, 10)).toBe(1);
   });
 });

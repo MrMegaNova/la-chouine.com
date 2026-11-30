@@ -23,8 +23,10 @@ export default function Privacy() {
         <h2 style={H}>Votre compte</h2>
         <p style={P}>
           Si vous créez un compte : pseudo, adresse email, mot de passe (enregistré sous une
-          forme chiffrée, illisible même pour nous), parties jouées, classement, badges et
-          amis. Ces données servent uniquement au jeu. Elles sont conservées tant que le
+          forme chiffrée, illisible même pour nous), parties jouées (date, durée, résultat),
+          classement, badges et amis. Ces données servent au jeu, et à des statistiques
+          internes sur l'activité du site (temps de jeu, fréquentation, retour des joueurs)
+          que seul l'administrateur consulte. Elles sont conservées tant que le
           compte existe et sont effacées quand vous le supprimez depuis votre{' '}
           <Link to="/profil" style={LINK}>profil</Link>. Vos parties restent alors dans
           l'historique de vos adversaires sous le nom « Ancien joueur ».

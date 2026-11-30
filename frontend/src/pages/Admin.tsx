@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { adminApi, type Dashboard } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { BarChart, LineChart, RankedTable, StatTile } from '@/components/admin/charts';
+import { Heatmap, OnlineEnds, PlayTimeBuckets, RetentionTable } from '@/components/admin/insights';
+import { PlayersPanel } from '@/components/admin/players';
+import { formatDuration as hours } from '@/components/admin/scale';
 
 // Tableau de bord administrateur (#311). L'accès est vérifié par le serveur ;
 // cette page ne fait qu'afficher sa réponse (403 → message).
@@ -32,9 +35,6 @@ function Versions({ server }: { server: Dashboard['server'] }) {
     </div>
   );
 }
-
-const hours = (minutes: number) =>
-  minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}` : `${minutes} min`;
 
 export default function Admin() {
   const token = useAuthStore(s => s.token);
@@ -130,6 +130,15 @@ export default function Admin() {
               ]} />
             </div>
           </section>
+
+          <section className="admin-grid">
+            <div className="panel"><Heatmap cells={data.heatmap} /></div>
+            <div className="panel"><RetentionTable weeks={data.retention} /></div>
+            <div className="panel"><PlayTimeBuckets buckets={data.playTime.players} /></div>
+            <div className="panel"><OnlineEnds ends={data.onlineEnds} /></div>
+          </section>
+
+          <PlayersPanel token={token} days={days} />
 
           <section className="admin-grid">
             <div className="panel"><RankedTable title="Pays" rows={data.visits.countries} labelOf={countryName} /></div>

@@ -306,7 +306,15 @@ export interface Dashboard {
   live: { online: number; inQueue: number; inGame: number } | null;
   players: { total: number; verified: number; active1d: number; active7d: number; active30d: number };
   daily: DashboardDay[];
-  playTime: { timedGames: number; totalMinutes: number; averageMinutes: number | null };
+  playTime: {
+    timedGames: number; totalMinutes: number; averageMinutes: number | null;
+    /** Joueurs de la période par temps de jeu total (#346). */
+    players: { under10: number; under60: number; under300: number; over300: number };
+  };
+  /** Parties par jour de la semaine (1 = lundi) et heure de début, heure de Paris. */
+  heatmap: Array<{ dow: number; hour: number; games: number; online: number }>;
+  retention: RetentionWeek[];
+  onlineEnds: { normal: number; abandon: number; timeout: number; unknown: number };
   visits: {
     totals: { visits: number; visitor_days: number };
     byDay: Array<{ day: string; visits: number; visitors: number }>;
@@ -320,7 +328,53 @@ export interface Dashboard {
   };
 }
 
+export interface RetentionRate { eligible: number; returned: number }
+export interface RetentionWeek { week: string; signups: number; d1: RetentionRate; d7: RetentionRate; d30: RetentionRate }
+
+export type GameKind = 'ranked' | 'friendly' | 'ai' | 'local';
+export type PlayerSort = 'minutes' | 'games' | 'wins' | 'lastGame' | 'createdAt' | 'username' | 'ratingClassic' | 'ratingMondoubleau';
+
+export interface AdminPlayerRow {
+  id: string;
+  username: string;
+  createdAt: string;
+  lastGame: string | null;
+  games: number;
+  minutes: number;
+  averageMinutes: number | null;
+  byKind: Record<GameKind, number>;
+  byVariant: { classic: number; mondoubleau: number };
+  wins: number;
+  losses: number;
+  ratings: { classic: number; mondoubleau: number };
+}
+
+export interface AdminPlayers {
+  days: number; sort: PlayerSort; dir: 'asc' | 'desc'; page: number; pageSize: number; total: number;
+  players: AdminPlayerRow[];
+}
+
+export interface AdminPlayerSheet {
+  days: number;
+  player: { id: string; username: string; createdAt: string; emailVerified: boolean; ratings: { classic: number; mondoubleau: number } };
+  daily: Array<{ day: string; games: number; minutes: number }>;
+  recentGames: Array<{
+    endedAt: string; kind: GameKind; variant: 'classic' | 'mondoubleau';
+    endReason: 'normal' | 'abandon' | 'timeout' | null; minutes: number;
+    won: boolean | null; score: number | null; ratingDelta: number | null; opponents: string | null;
+  }>;
+}
+
 export const adminApi = {
   dashboard: (days: number, token: string) =>
     apiCall<Dashboard & { error?: string }>('GET', `/admin/dashboard?days=${days}`, undefined, token),
+  players: (params: { days: number; sort: PlayerSort; dir: 'asc' | 'desc'; page: number; q: string }, token: string) => {
+    const qs = new URLSearchParams({
+      days: String(params.days), sort: params.sort, dir: params.dir, page: String(params.page),
+      ...(params.q ? { q: params.q } : {}),
+    });
+    return apiCall<AdminPlayers & { error?: string }>('GET', `/admin/players?${qs}`, undefined, token);
+  },
+  player: (id: string, days: number, token: string) =>
+    apiCall<AdminPlayerSheet & { error?: string }>('GET', `/admin/players/${encodeURIComponent(id)}?days=${days}`, undefined, token),
 };

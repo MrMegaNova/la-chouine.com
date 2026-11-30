@@ -35,7 +35,12 @@ function parseDays(raw) {
   return Math.min(365, Math.max(7, n));
 }
 
-const iso = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d));
+// Un `date` PostgreSQL est lu par pg comme minuit à l'heure locale du processus :
+// toISOString() le décalerait d'un jour hors UTC.
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (d) => (d instanceof Date
+  ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  : String(d));
 
 async function players() {
   const { rows } = await query(`
@@ -100,6 +105,92 @@ async function playTime(days) {
     totalMinutes: Math.round(minutes),
     averageMinutes: games ? Math.round((minutes / games) * 10) / 10 : null,
   };
+}
+
+// Durée d'une partie en minutes (0 si non enregistrée, avant #311). Les parties
+// contre l'ordinateur sont déjà bornées à l'enregistrement (routes/games.js).
+const MINUTES = `GREATEST(EXTRACT(EPOCH FROM (g.ended_at - g.created_at)), 0) / 60`;
+
+// Type de partie vu par un joueur (#346) : en ligne classée (Elo modifié) ou
+// amicale (invitation, défi), contre l'ordinateur, ou locale.
+const KIND = `CASE
+    WHEN g.mode = 'ai' THEN 'ai'
+    WHEN g.mode = 'online' AND gp.rating_after IS NOT NULL THEN 'ranked'
+    WHEN g.mode = 'online' THEN 'friendly'
+    ELSE 'local' END`;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// ─── Statistiques globales par joueur (#346) ──────────────────────────────────
+
+/**
+ * Heures d'affluence : parties par jour de la semaine (1 = lundi) et heure de
+ * début, à l'heure de Paris. Cases vides omises.
+ */
+async function heatmap(days) {
+  const local = `(g.created_at AT TIME ZONE '${TZ}')`;
+  const { rows } = await query(`
+    SELECT EXTRACT(ISODOW FROM ${local})::int AS dow, EXTRACT(HOUR FROM ${local})::int AS hour,
+           COUNT(*)::int AS games, COUNT(*) FILTER (WHERE g.mode = 'online')::int AS online
+    FROM games g WHERE g.ended_at >= ${SINCE}
+    GROUP BY 1, 2 ORDER BY 1, 2`, [days]);
+  return rows;
+}
+
+/**
+ * Rétention par semaine d'inscription : un inscrit « revient » à J+N s'il a
+ * terminé une partie au moins N jours après son inscription. Seuls comptent
+ * (eligible) les inscrits d'il y a N jours ou plus. Semaines entières.
+ */
+async function retention(days) {
+  const WEEK = `date_trunc('week', u.created_at AT TIME ZONE '${TZ}')::date`;
+  const FROM_WEEK = `date_trunc('week', (NOW() AT TIME ZONE '${TZ}')::date - ($1::int - 1))`;
+  const window = (n) => `
+           COUNT(*) FILTER (WHERE c.created_at <= NOW() - INTERVAL '${n} days')::int AS d${n}_eligible,
+           COUNT(*) FILTER (WHERE r.d${n})::int AS d${n}_returned`;
+  const { rows } = await query(`
+    WITH c AS (
+      SELECT u.id, u.created_at, ${WEEK} AS week FROM users u
+      WHERE (u.created_at AT TIME ZONE '${TZ}') >= ${FROM_WEEK}),
+    r AS (
+      SELECT c.id,
+             BOOL_OR(g.ended_at >= c.created_at + INTERVAL '1 day') AS d1,
+             BOOL_OR(g.ended_at >= c.created_at + INTERVAL '7 days') AS d7,
+             BOOL_OR(g.ended_at >= c.created_at + INTERVAL '30 days') AS d30
+      FROM c JOIN game_players gp ON gp.user_id = c.id JOIN games g ON g.id = gp.game_id
+      GROUP BY c.id)
+    SELECT c.week, COUNT(*)::int AS signups, ${window(1)}, ${window(7)}, ${window(30)}
+    FROM c LEFT JOIN r USING (id)
+    GROUP BY c.week ORDER BY c.week`, [days]);
+  const rate = (r, n) => ({ eligible: r[`d${n}_eligible`], returned: r[`d${n}_returned`] });
+  return rows.map(r => ({ week: iso(r.week), signups: r.signups, d1: rate(r, 1), d7: rate(r, 7), d30: rate(r, 30) }));
+}
+
+/** Joueurs ayant joué sur la période, répartis par temps de jeu total. */
+async function playTimeBuckets(days) {
+  const { rows } = await query(`
+    WITH m AS (
+      SELECT gp.user_id, SUM(${MINUTES}) AS minutes
+      FROM game_players gp JOIN games g ON g.id = gp.game_id
+      WHERE gp.user_id IS NOT NULL AND g.ended_at >= ${SINCE}
+      GROUP BY 1)
+    SELECT COUNT(*) FILTER (WHERE minutes < 10)::int AS under10,
+           COUNT(*) FILTER (WHERE minutes >= 10 AND minutes < 60)::int AS under60,
+           COUNT(*) FILTER (WHERE minutes >= 60 AND minutes < 300)::int AS under300,
+           COUNT(*) FILTER (WHERE minutes >= 300)::int AS over300
+    FROM m`, [days]);
+  return rows[0];
+}
+
+/** Fin des parties en ligne : terminées, abandonnées, temps écoulé (#346). */
+async function endReasons(days) {
+  const { rows } = await query(`
+    SELECT COALESCE(end_reason, 'unknown') AS reason, COUNT(*)::int AS n
+    FROM games WHERE mode = 'online' AND ended_at >= ${SINCE}
+    GROUP BY 1`, [days]);
+  const out = { normal: 0, abandon: 0, timeout: 0, unknown: 0 };
+  for (const r of rows) out[r.reason] = r.n;
+  return out;
 }
 
 async function visitStats(days) {
@@ -178,7 +269,7 @@ async function recentVisits() {
 router.get('/dashboard', async (req, res) => {
   const days = parseDays(req.query.days);
   try {
-    const [live, playerCounts, perDay, time, visitData, recent, geoSource] = await Promise.all([
+    const [live, playerCounts, perDay, time, visitData, recent, geoSource, hours, cohorts, buckets, ends] = await Promise.all([
       presenceStore.counts().catch(() => null),
       players(),
       daily(days),
@@ -186,6 +277,10 @@ router.get('/dashboard', async (req, res) => {
       visitStats(days),
       recentVisits(),
       geo.sourceName().catch(() => null),
+      heatmap(days),
+      retention(days),
+      playTimeBuckets(days),
+      endReasons(days),
     ]);
     res.json({
       days,
@@ -196,11 +291,158 @@ router.get('/dashboard', async (req, res) => {
       live,
       players: playerCounts,
       daily: perDay,
-      playTime: time,
+      playTime: { ...time, players: buckets },
+      heatmap: hours,
+      retention: cohorts,
+      onlineEnds: ends,
       visits: { ...visitData, recent },
     });
   } catch (err) {
     req.log.error({ err }, 'GET /admin/dashboard');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// ─── GET /api/admin/players?days=30&sort=minutes&dir=desc&page=1&q= ───────────
+// Joueurs et leur activité sur la période (#346), triés et paginés.
+
+const PAGE_SIZE = 50;
+const SORTS = {
+  minutes: 'minutes',
+  games: 'games',
+  wins: 'wins',
+  lastGame: 'lg.last_game',
+  createdAt: 'u.created_at',
+  username: 'lower(u.username)',
+  ratingClassic: 'u.rating_classic',
+  ratingMondoubleau: 'u.rating_mondoubleau',
+};
+
+// Recherche par pseudo : les jokers de LIKE sont pris au pied de la lettre.
+const likePattern = (q) => `%${q.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+
+router.get('/players', async (req, res) => {
+  const days = parseDays(req.query.days);
+  const sort = Object.hasOwn(SORTS, req.query.sort) ? req.query.sort : 'minutes';
+  const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const q = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim().slice(0, 40) : null;
+  try {
+    const { rows } = await query(`
+      WITH st AS (
+        SELECT gp.user_id,
+               COUNT(*)::int AS games,
+               COUNT(*) FILTER (WHERE g.ended_at > g.created_at)::int AS timed,
+               COALESCE(SUM(${MINUTES}), 0)::float AS minutes,
+               COUNT(*) FILTER (WHERE ${KIND} = 'ai')::int AS ai,
+               COUNT(*) FILTER (WHERE ${KIND} = 'ranked')::int AS ranked,
+               COUNT(*) FILTER (WHERE ${KIND} = 'friendly')::int AS friendly,
+               COUNT(*) FILTER (WHERE ${KIND} = 'local')::int AS local,
+               COUNT(*) FILTER (WHERE g.variant = 'classic')::int AS classic,
+               COUNT(*) FILTER (WHERE g.variant = 'mondoubleau')::int AS mondoubleau,
+               COUNT(*) FILTER (WHERE gp.won IS TRUE)::int AS wins,
+               COUNT(*) FILTER (WHERE gp.won IS FALSE)::int AS losses
+        FROM game_players gp JOIN games g ON g.id = gp.game_id
+        WHERE gp.user_id IS NOT NULL AND g.ended_at >= ${SINCE}
+        GROUP BY gp.user_id),
+      lg AS (
+        SELECT gp.user_id, MAX(g.ended_at) AS last_game
+        FROM game_players gp JOIN games g ON g.id = gp.game_id
+        WHERE gp.user_id IS NOT NULL GROUP BY 1)
+      SELECT u.id, u.username, u.created_at, lg.last_game,
+             COALESCE(st.games, 0) AS games, COALESCE(st.timed, 0) AS timed,
+             COALESCE(st.minutes, 0) AS minutes,
+             COALESCE(st.ai, 0) AS ai, COALESCE(st.ranked, 0) AS ranked,
+             COALESCE(st.friendly, 0) AS friendly, COALESCE(st.local, 0) AS local,
+             COALESCE(st.classic, 0) AS classic, COALESCE(st.mondoubleau, 0) AS mondoubleau,
+             COALESCE(st.wins, 0) AS wins, COALESCE(st.losses, 0) AS losses,
+             u.rating_classic, u.rating_mondoubleau
+      FROM users u LEFT JOIN st ON st.user_id = u.id LEFT JOIN lg ON lg.user_id = u.id
+      WHERE $2::text IS NULL OR u.username ILIKE $2
+      ORDER BY ${SORTS[sort]} ${dir} NULLS LAST, lower(u.username), u.id
+      LIMIT ${PAGE_SIZE} OFFSET $3`,
+    [days, q && likePattern(q), (page - 1) * PAGE_SIZE]);
+    const count = await query(
+      `SELECT COUNT(*)::int AS n FROM users WHERE $1::text IS NULL OR username ILIKE $1`, [q && likePattern(q)]);
+    res.json({
+      days, sort, dir: dir.toLowerCase(), page, pageSize: PAGE_SIZE,
+      total: count.rows[0].n,
+      players: rows.map(r => ({
+        id: r.id,
+        username: r.username,
+        createdAt: r.created_at,
+        lastGame: r.last_game,
+        games: r.games,
+        minutes: Math.round(Number(r.minutes)),
+        averageMinutes: r.timed ? Math.round((Number(r.minutes) / r.timed) * 10) / 10 : null,
+        byKind: { ranked: r.ranked, friendly: r.friendly, ai: r.ai, local: r.local },
+        byVariant: { classic: r.classic, mondoubleau: r.mondoubleau },
+        wins: r.wins,
+        losses: r.losses,
+        ratings: { classic: r.rating_classic, mondoubleau: r.rating_mondoubleau },
+      })),
+    });
+  } catch (err) {
+    req.log.error({ err }, 'GET /admin/players');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// ─── GET /api/admin/players/:id?days=30 ───────────────────────────────────────
+// Fiche d'un joueur : temps de jeu par jour et dernières parties (#346).
+
+router.get('/players/:id', async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Joueur introuvable.' });
+  const days = parseDays(req.query.days);
+  try {
+    const user = await query(`
+      SELECT id, username, created_at, email_verified, rating_classic, rating_mondoubleau
+      FROM users WHERE id = $1`, [req.params.id]);
+    if (!user.rows.length) return res.status(404).json({ error: 'Joueur introuvable.' });
+    const u = user.rows[0];
+
+    const perDay = await query(`
+      WITH d AS (${DAYS_SERIES}),
+      p AS (SELECT ${DAY('g.ended_at')} AS day, COUNT(*)::int AS games, SUM(${MINUTES})::float AS minutes
+            FROM game_players gp JOIN games g ON g.id = gp.game_id
+            WHERE gp.user_id = $2 AND g.ended_at >= ${SINCE} GROUP BY 1)
+      SELECT d.day, COALESCE(p.games, 0) AS games, COALESCE(p.minutes, 0) AS minutes
+      FROM d LEFT JOIN p USING (day) ORDER BY d.day`, [days, u.id]);
+
+    const recent = await query(`
+      SELECT g.ended_at, ${KIND} AS kind, g.variant, g.end_reason, ${MINUTES} AS minutes,
+             gp.won, gp.score, gp.rating_before, gp.rating_after,
+             (SELECT string_agg(COALESCE(u2.username, gp2.guest_name), ', ' ORDER BY gp2.seat)
+                FROM game_players gp2 LEFT JOIN users u2 ON u2.id = gp2.user_id
+               WHERE gp2.game_id = g.id AND gp2.id <> gp.id) AS opponents
+      FROM game_players gp JOIN games g ON g.id = gp.game_id
+      WHERE gp.user_id = $1 AND g.ended_at IS NOT NULL
+      ORDER BY g.ended_at DESC LIMIT 20`, [u.id]);
+
+    res.json({
+      days,
+      player: {
+        id: u.id,
+        username: u.username,
+        createdAt: u.created_at,
+        emailVerified: u.email_verified,
+        ratings: { classic: u.rating_classic, mondoubleau: u.rating_mondoubleau },
+      },
+      daily: perDay.rows.map(r => ({ day: iso(r.day), games: r.games, minutes: Math.round(Number(r.minutes)) })),
+      recentGames: recent.rows.map(r => ({
+        endedAt: r.ended_at,
+        kind: r.kind,
+        variant: r.variant,
+        endReason: r.end_reason,
+        minutes: Math.round(Number(r.minutes)),
+        won: r.won,
+        score: r.score,
+        ratingDelta: r.rating_before !== null && r.rating_after !== null ? r.rating_after - r.rating_before : null,
+        opponents: r.opponents,
+      })),
+    });
+  } catch (err) {
+    req.log.error({ err }, 'GET /admin/players/:id');
     res.status(500).json({ error: 'Erreur interne.' });
   }
 });

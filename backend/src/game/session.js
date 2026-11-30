@@ -363,12 +363,14 @@ class GameSession {
   /** Résultat du match pour l'enregistrement classé (Elo), ou null si non terminé. */
   getMatchOutcome() {
     if (!this.finished || !this.matchResult || this.cancelled) return null;
-    const { winnerSeat, scores } = this.matchResult;
+    const { winnerSeat, scores, forfeit } = this.matchResult;
     return {
       variant: this.variant,
       target: this.target,
       rated: this.rated,
       startedAt: this.startedAt,
+      // Fin de la partie (#346) : score atteint, abandon ou temps écoulé.
+      endReason: forfeit ? forfeit.reason : 'normal',
       players: this.players.map((p, seat) => ({
         userId: p.userId,
         name: p.name,
