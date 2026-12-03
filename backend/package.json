@@ -35,7 +35,7 @@
     "eslint": "^10.15.0",
     "eslint-plugin-n": "^18.2.2",
     "globals": "^17.14.0",
-    "ioredis-mock": "^8.13.1",
+    "ioredis-mock": "^9.0.0",
     "supertest": "^7.3.2"
   }
 }
