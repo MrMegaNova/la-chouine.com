@@ -11,26 +11,56 @@
 // La boucle d'appariement (wsServer) est protégée par un verrou Redis pour qu'une
 // seule instance apparie à un instant donné (sinon doublons de parties).
 
+//
+// Tournois (#345) : une file par tournoi, `mm:z:t:{tournamentId}`, listée dans
+// le set `mm:tq`. Le ticket porte alors `tournamentId` et `lastOpponent` (pas
+// de revanche immédiate, cf. avoidRematch).
+
 const { getClient } = require('../redis/client');
-const { pairTickets } = require('./matchmaking');
+const { pairTickets, avoidRematch } = require('./matchmaking');
 
 const VARIANTS = ['classic', 'mondoubleau'];
 const Z = (variant) => `mm:z:${variant}`;     // sorted set userId -> rating
 const T = (userId) => `mm:t:${userId}`;       // hash ticket
+const TZ = (tournamentId) => `mm:z:t:${tournamentId}`; // file d'un tournoi
+const TQ = 'mm:tq';                           // tournois ayant une file
+const LAST = (tournamentId, userId) => `mm:last:${tournamentId}:${userId}`; // dernier adversaire
+const LAST_TTL_MS = 24 * 60 * 60 * 1000;
 
 const ZREM_IF_NO_TICKET = `
 if redis.call('EXISTS', KEYS[2]) == 0 then return redis.call('ZREM', KEYS[1], ARGV[1]) end
 return 0`;
 
-const DEFAULT_PARAMS = { initialWindow: 50, growthPerStep: 25, stepMs: 3000, fallbackMs: 30000 };
+const DEFAULT_PARAMS = { initialWindow: 50, growthPerStep: 25, stepMs: 3000, fallbackMs: 30000, rematchAfterMs: 20000 };
 
-/** Inscrit (ou réinscrit) un joueur ; un seul ticket par joueur, toutes files confondues. */
-async function join({ userId, name, rating, variant }, now = Date.now()) {
+/**
+ * Inscrit (ou réinscrit) un joueur ; un seul ticket par joueur, toutes files
+ * confondues. Avec `tournamentId`, dans la file de ce tournoi (#345).
+ */
+async function join({ userId, name, rating, variant, tournamentId = null }, now = Date.now()) {
   await leave(userId);
+  const r = getClient();
   // Entrée de file et ticket écrits ensemble (#234) : jamais l'un sans l'autre.
-  await getClient().multi()
+  if (tournamentId) {
+    const lastOpponent = (await r.get(LAST(tournamentId, userId))) || '';
+    await r.multi()
+      .zadd(TZ(tournamentId), rating, userId)
+      .sadd(TQ, tournamentId)
+      .hset(T(userId), { userId, name, rating, variant, joinedAt: now, tournamentId, lastOpponent })
+      .exec();
+    return;
+  }
+  await r.multi()
     .zadd(Z(variant), rating, userId)
     .hset(T(userId), { userId, name, rating, variant, joinedAt: now })
+    .exec();
+}
+
+/** Retient le dernier adversaire de chacun dans un tournoi (#345). */
+async function rememberOpponents(tournamentId, a, b) {
+  await getClient().multi()
+    .set(LAST(tournamentId, a), b, 'PX', LAST_TTL_MS)
+    .set(LAST(tournamentId, b), a, 'PX', LAST_TTL_MS)
     .exec();
 }
 
@@ -41,12 +71,41 @@ async function join({ userId, name, rating, variant }, now = Date.now()) {
  */
 async function leave(userId) {
   const r = getClient();
-  const variant = await r.hget(T(userId), 'variant');
+  const [variant, tournamentId] = await r.hmget(T(userId), 'variant', 'tournamentId');
   const pipe = r.multi();
   for (const v of VARIANTS) pipe.zrem(Z(v), userId);
+  if (tournamentId) pipe.zrem(TZ(tournamentId), userId);
   pipe.del(T(userId));
   await pipe.exec();
   return !!variant;
+}
+
+/** Tournois ayant une file ouverte. */
+async function tournamentQueues() {
+  return getClient().smembers(TQ);
+}
+
+/** Taille de la file d'un tournoi. */
+async function tournamentSize(tournamentId) {
+  return getClient().zcard(TZ(tournamentId));
+}
+
+/**
+ * Ferme la file d'un tournoi terminé (#345) : retire ses tickets et renvoie les
+ * joueurs qui attendaient, pour les prévenir.
+ */
+async function closeTournament(tournamentId) {
+  const r = getClient();
+  const ids = await r.zrange(TZ(tournamentId), 0, -1);
+  const waiting = [];
+  for (const id of ids) {
+    if ((await r.hget(T(id), 'tournamentId')) === tournamentId) {
+      await r.del(T(id));
+      waiting.push(id);
+    }
+  }
+  await r.multi().del(TZ(tournamentId)).srem(TQ, tournamentId).exec();
+  return waiting;
 }
 
 async function has(userId) {
@@ -57,27 +116,35 @@ async function size(variant) {
   return getClient().zcard(Z(variant));
 }
 
-/** Joueurs en attente, toutes variantes confondues. */
+/** Joueurs en attente, toutes files confondues (tournois compris). */
 async function totalSize() {
   const r = getClient();
-  const counts = await Promise.all(VARIANTS.map(v => r.zcard(Z(v))));
+  const keys = [...VARIANTS.map(Z), ...(await tournamentQueues()).map(TZ)];
+  const counts = await Promise.all(keys.map(k => r.zcard(k)));
   return counts.reduce((a, b) => a + b, 0);
 }
 
-/** Tickets d'une variante, désérialisés (rating/joinedAt en nombres). */
-async function listTickets(variant) {
+/**
+ * Tickets d'une file, désérialisés (rating/joinedAt en nombres). `variant`
+ * désigne une file de variante ; `{ tournamentId }` celle d'un tournoi.
+ */
+async function listTickets(queue) {
   const r = getClient();
-  const ids = await r.zrange(Z(variant), 0, -1);
+  const key = typeof queue === 'object' && queue ? TZ(queue.tournamentId) : Z(queue);
+  const ids = await r.zrange(key, 0, -1);
   const tickets = await Promise.all(ids.map(id => r.hgetall(T(id))));
   // Entrées sans ticket (#234) : retirées au passage. Le script revérifie
   // l'absence du ticket au moment du retrait, pour ne pas sortir de la file un
   // joueur qui vient de s'y réinscrire.
   for (const [i, id] of ids.entries()) {
-    if (!(tickets[i] && tickets[i].userId)) await r.eval(ZREM_IF_NO_TICKET, 2, Z(variant), T(id), id);
+    if (!(tickets[i] && tickets[i].userId)) await r.eval(ZREM_IF_NO_TICKET, 2, key, T(id), id);
   }
   return tickets
     .filter(t => t && t.userId)
-    .map(t => ({ userId: t.userId, name: t.name, rating: Number(t.rating), variant: t.variant, joinedAt: Number(t.joinedAt) }));
+    .map(t => ({
+      userId: t.userId, name: t.name, rating: Number(t.rating), variant: t.variant, joinedAt: Number(t.joinedAt),
+      ...(t.tournamentId ? { tournamentId: t.tournamentId, lastOpponent: t.lastOpponent || null } : {}),
+    }));
 }
 
 /**
@@ -86,15 +153,22 @@ async function listTickets(variant) {
  */
 async function findMatches(params = DEFAULT_PARAMS, now = Date.now()) {
   const pairs = [];
-  for (const variant of VARIANTS) {
-    const tickets = await listTickets(variant);
-    if (tickets.length < 2) continue;
-    const vPairs = pairTickets(tickets, params, now);
-    for (const [a, b] of vPairs) {
+  const take = async (found) => {
+    for (const [a, b] of found) {
       await leave(a.userId);
       await leave(b.userId);
       pairs.push([a, b]);
     }
+  };
+  for (const variant of VARIANTS) {
+    const tickets = await listTickets(variant);
+    if (tickets.length >= 2) await take(pairTickets(tickets, params, now));
+  }
+  // Tournois (#345) : mêmes règles, sans revanche immédiate.
+  const canPair = avoidRematch(params.rematchAfterMs ?? DEFAULT_PARAMS.rematchAfterMs);
+  for (const tournamentId of await tournamentQueues()) {
+    const tickets = await listTickets({ tournamentId });
+    if (tickets.length >= 2) await take(pairTickets(tickets, params, now, canPair));
   }
   return pairs;
 }
@@ -107,6 +181,10 @@ async function reset() {
     if (ids.length) await r.del(...ids.map(T));
     await r.del(Z(v));
   }
+  for (const tournamentId of await tournamentQueues()) await closeTournament(tournamentId);
 }
 
-module.exports = { join, leave, has, size, totalSize, listTickets, findMatches, reset, DEFAULT_PARAMS };
+module.exports = {
+  join, leave, has, size, totalSize, listTickets, findMatches, reset, DEFAULT_PARAMS,
+  rememberOpponents, tournamentQueues, tournamentSize, closeTournament,
+};

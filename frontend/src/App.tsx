@@ -23,6 +23,8 @@ import PlayerProfile from '@/pages/PlayerProfile';
 import Rules from '@/pages/Rules';
 import Privacy from '@/pages/Privacy';
 import Admin from '@/pages/Admin';
+import Tournaments from '@/pages/Tournaments';
+import Tournament from '@/pages/Tournament';
 import { usePageMeta } from '@/seo/usePageMeta';
 import { useVisitTracking } from '@/analytics/trackVisit';
 import { applyPendingUpdate } from '@/pwa/serviceWorker';
@@ -116,6 +118,8 @@ export default function App() {
           <Route path="/a-propos" element={<About />} />
           <Route path="/confidentialite" element={<Privacy />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/tournois" element={<Tournaments />} />
+          <Route path="/tournois/:id" element={<Tournament />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/i/:code" element={<Invitation />} />

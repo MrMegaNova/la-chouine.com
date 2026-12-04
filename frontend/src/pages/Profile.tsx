@@ -60,6 +60,8 @@ export default function Profile() {
 
       <ChangePasswordSection />
 
+      <TournamentEmailsSection />
+
       <h3 style={{ fontFamily: 'var(--serif)', fontSize: 24, marginBottom: 14 }}>Historique des parties</h3>
       {history.length === 0 ? (
         <div className="list-empty">Aucune partie jouée. <a href="/jouer" style={{ color: 'var(--gold-soft)' }}>Lancez-en une !</a></div>
@@ -344,6 +346,35 @@ function DeleteAccountSection({ deleting }: { deleting: React.MutableRefObject<b
           </button>
         </form>
       )}
+    </div>
+  );
+}
+
+// Rappels par email des tournois (#345) : activés par défaut, désactivables ici
+// (lien présent dans chaque email de rappel).
+function TournamentEmailsSection() {
+  const { token, user } = useAuthStore();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (!user || !token || user.tournamentEmails === undefined) return null;
+
+  const toggle = async (value: boolean) => {
+    setSaving(true); setError('');
+    const { ok, data } = await usersApi.setPreferences({ tournamentEmails: value }, token);
+    setSaving(false);
+    if (!ok) { setError(data.error ?? 'Enregistrement impossible.'); return; }
+    useAuthStore.setState({ user: { ...user, tournamentEmails: data.tournamentEmails } });
+  };
+
+  return (
+    <div className="panel" style={{ marginBottom: 30, maxWidth: 460 }}>
+      <h3 style={{ fontFamily: 'var(--serif)', fontSize: 22, margin: '0 0 10px' }}>🏆 Tournois</h3>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+        <input type="checkbox" checked={user.tournamentEmails} disabled={saving}
+          onChange={e => toggle(e.target.checked)} style={{ marginTop: 4, width: 18, height: 18 }} />
+        <span>Recevoir un rappel par email une heure avant les tournois auxquels je suis inscrit.</span>
+      </label>
+      {error && <p className="form-error" role="alert">{error}</p>}
     </div>
   );
 }

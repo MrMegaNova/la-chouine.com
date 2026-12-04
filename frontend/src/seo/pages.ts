@@ -43,6 +43,11 @@ export const PUBLIC_PAGES: PublicPage[] = [
     description: 'Le projet la-chouine.com : une adaptation en ligne du jeu de cartes traditionnel de la Vallée du Loir.',
   },
   {
+    path: '/tournois',
+    title: 'Tournois de Chouine en ligne — inscriptions et palmarès',
+    description: 'Les tournois de Chouine en ligne : à jour et heure fixes, enchaînez les parties classées, gagnez des points et visez le podium.',
+  },
+  {
     path: '/confidentialite',
     title: 'Confidentialité — données personnelles sur la-chouine.com',
     description: 'Les données collectées par la-chouine.com (compte, parties, mesure d’audience), leur durée de conservation et vos droits.',
@@ -60,6 +65,7 @@ const PRIVATE_TITLES: Array<[prefix: string, title: string]> = [
   ['/invitation/', 'Invitation'],
   ['/i/', 'Invitation'],
   ['/admin', 'Tableau de bord'],
+  ['/tournois/', 'Tournoi'],
 ];
 
 function normalize(pathname: string): string {

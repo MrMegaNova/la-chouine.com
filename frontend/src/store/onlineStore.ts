@@ -32,6 +32,7 @@ interface ServerSnapshot {
   variant: Variant;
   target: 3 | 5;
   rated?: boolean;
+  tournamentId?: string | null; // partie de tournoi (#345)
   names: string[];
   scores: number[];
   trump: Suit | null;
@@ -132,6 +133,10 @@ interface OnlineState {
   gameRated: boolean | null;       // type de la partie en cours (true = classée)
   clock: TurnClockView | null;     // horloge de coup (#141)
   cutDeadline: number | null;      // échéance de la coupe (#201), ms epoch
+  // Tournoi (#345) : file du tournoi, partie de tournoi, et « partie suivante »
+  // qui reprend la file du tournoi. `tournamentOver` : la file a été fermée.
+  tournamentId: string | null;
+  tournamentOver: boolean;
 
   connectPresence: (token: string) => void;
   disconnectPresence: () => void;
@@ -141,6 +146,7 @@ interface OnlineState {
   acceptChallenge: () => void;
   declineChallenge: () => void;
   findOpponent: (variant: Variant, token: string) => void;
+  findTournamentGame: (tournamentId: string, token: string) => void;
   cancelSearch: () => void;
   drawCutCard: (seat: number, index: number) => void;
   playCard: (seat: number, card: Card) => void;
@@ -301,6 +307,8 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
       forfeit,
       cancelled: snap.finished && !!mr?.cancelled,
       gameRated: snap.rated ?? get().gameRated,
+      // Reprise d'une partie de tournoi après rechargement (#345).
+      tournamentId: snap.tournamentId !== undefined ? snap.tournamentId : get().tournamentId,
       clock: snap.finished ? null : (snap.clock ?? null), // horloge de coup (#141)
       cutDeadline: snap.finished ? null : (snap.cut?.deadline ?? null), // coupe (#201)
       status: snap.finished ? 'over' : 'playing',
@@ -329,7 +337,15 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         }
         break;
       case 'queue':
-        if (msg.status === 'searching') set({ status: 'searching' });
+        if (msg.status === 'searching') {
+          set({ status: 'searching', ...(msg.variant ? { variant: msg.variant as Variant } : {}) });
+        } else if (msg.status === 'closed' && get().status === 'searching') {
+          // Tournoi terminé ou indisponible (#345) : la file est fermée.
+          set({
+            status: 'error', tournamentOver: true, searchStartedAt: null,
+            error: (msg.error as string) ?? 'Le tournoi est terminé. Merci d’avoir participé !',
+          });
+        }
         break;
       case 'matchFound':
         clearTrickHold();
@@ -338,6 +354,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
           status: 'found',
           opponent: (msg.opponent as string) ?? null,
           gameRated: typeof msg.rated === 'boolean' ? msg.rated : null,
+          tournamentId: (msg.tournamentId as string) ?? null,
           incomingChallenge: null,
           outgoingChallenge: null,
         });
@@ -522,6 +539,8 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
   return {
     status: 'idle',
     variant: 'classic',
+    tournamentId: null,
+    tournamentOver: false,
     opponent: null,
     searchStartedAt: null,
     error: null,
@@ -591,7 +610,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         status: 'idle', game: null, pendingResult: null, opponent: null,
         searchStartedAt: null, error: null, gameRated: null, clock: null, cutDeadline: null,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
-        presence: null, incomingChallenge: null, outgoingChallenge: null,
+        presence: null, incomingChallenge: null, outgoingChallenge: null, tournamentId: null, tournamentOver: false,
       });
     },
 
@@ -599,10 +618,21 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
       clearTrickHold();
       set({
         status: 'searching', variant, opponent: null, error: null, game: null,
-        pendingResult: null, searchStartedAt: Date.now(),
+        pendingResult: null, searchStartedAt: Date.now(), tournamentId: null, tournamentOver: false,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
       });
       ensureSocket(token, () => send({ t: 'queue', action: 'join', variant }));
+    },
+
+    // File d'un tournoi en cours (#345) : la variante est celle du tournoi.
+    findTournamentGame: (tournamentId, token) => {
+      clearTrickHold();
+      set({
+        status: 'searching', opponent: null, error: null, game: null,
+        pendingResult: null, searchStartedAt: Date.now(), tournamentId, tournamentOver: false,
+        opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
+      });
+      ensureSocket(token, () => send({ t: 'queue', action: 'join', tournamentId }));
     },
 
     // NB : depuis #43, annuler/quitter ne ferme plus le socket — il reste la
@@ -626,6 +656,9 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
     nextHand: () => send({ t: 'action', action: { type: 'nextHand' } }),
 
     rematch: (token) => {
+      // Tournoi (#345) : « partie suivante » dans la file du tournoi.
+      const tournamentId = get().tournamentId;
+      if (tournamentId) { get().findTournamentGame(tournamentId, token); return; }
       const variant = get().variant;
       clearTrickHold();
       set({
@@ -649,6 +682,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         status: 'idle', game: null, pendingResult: null, opponent: null,
         searchStartedAt: null, error: null, gameRated: null, clock: null, cutDeadline: null,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
+        tournamentId: null, tournamentOver: false,
       });
       // Le socket reste ouvert (présence) ; s'il était tombé, on le relance.
       if (lastToken) ensureSocket(lastToken, () => {});

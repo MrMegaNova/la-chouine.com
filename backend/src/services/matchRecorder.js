@@ -8,6 +8,7 @@
 const { withTransaction } = require('../db');
 const { computePairUpdate } = require('./elo');
 const { evaluateAchievements, awardFact } = require('./achievements');
+const tournaments = require('./tournaments');
 
 function ratingColumn(variant) {
   return variant === 'mondoubleau' ? 'rating_mondoubleau' : 'rating_classic';
@@ -35,15 +36,16 @@ async function recordMatch(outcome) {
     const { rows } = await client.query(
       // Début réel du match (#311), mesuré par le serveur ; à défaut (session
       // d'avant #311, valeur aberrante), durée nulle.
-      `INSERT INTO games (mode, variant, player_count, target_score, created_at, ended_at, end_reason)
+      `INSERT INTO games (mode, variant, player_count, target_score, created_at, ended_at, end_reason, tournament_id)
        VALUES ('online', $1, 2, $2,
                CASE WHEN $3::bigint IS NOT NULL
                          AND to_timestamp($3::bigint / 1000.0) BETWEEN NOW() - INTERVAL '1 day' AND NOW()
                     THEN to_timestamp($3::bigint / 1000.0) ELSE NOW() END,
-               NOW(), $4)
+               NOW(), $4,
+               (SELECT id FROM tournaments WHERE id = $5::uuid))
        RETURNING id`,
       [variant, outcome.target || 3, Number.isFinite(outcome.startedAt) ? Math.round(outcome.startedAt) : null,
-        END_REASONS.has(outcome.endReason) ? outcome.endReason : 'normal']
+        END_REASONS.has(outcome.endReason) ? outcome.endReason : 'normal', outcome.tournamentId || null]
     );
     const gameId = rows[0].id;
 
@@ -100,6 +102,18 @@ async function recordMatch(outcome) {
       if (pl.facts && pl.facts.chouine) {
         await awardFact(client, pl.userId, 'chouine-faite');
       }
+    }
+
+    // Points de tournoi (#345) : même transaction que le match. Un tournoi
+    // supprimé entre-temps ne reçoit rien (tournament_id NULL).
+    const tournament = await client.query(`SELECT tournament_id FROM games WHERE id = $1`, [gameId]);
+    const tournamentId = tournament.rows[0].tournament_id;
+    if (tournamentId) {
+      const present = rated.filter(pl => before.has(pl.userId));
+      await tournaments.recordResult(client, tournamentId, present
+        .map(pl => ({ userId: pl.userId, won: pl.won === true, chouine: !!(pl.facts && pl.facts.chouine) })));
+      // Badge de participation : à la première partie jouée, pas à l'inscription.
+      for (const pl of present) await awardFact(client, pl.userId, 'participant-tournoi');
     }
 
     return { gameId, ratings: updated ? ratings : null };

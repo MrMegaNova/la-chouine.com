@@ -16,6 +16,7 @@ const onlineRoutes  = require('./routes/online');
 const invitationsRoutes = require('./routes/invitations');
 const visitsRoutes  = require('./routes/visits');
 const adminRoutes   = require('./routes/admin');
+const tournamentsRoutes = require('./routes/tournaments');
 
 const app = express();
 
@@ -64,6 +65,7 @@ app.use('/api/online',  apiLimiter,  onlineRoutes);
 app.use('/api/invitations', invitationLimiter, invitationsRoutes);
 app.use('/api/visits',  visitLimiter, visitsRoutes);
 app.use('/api/admin',   apiLimiter,  adminRoutes);
+app.use('/api/tournaments', apiLimiter, tournamentsRoutes);
 
 // ─── 404 / erreur globale ─────────────────────────────────────────────────────
 

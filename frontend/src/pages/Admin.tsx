@@ -5,6 +5,7 @@ import { useAuthStore } from '@/store/authStore';
 import { BarChart, LineChart, RankedTable, StatTile } from '@/components/admin/charts';
 import { Heatmap, OnlineEnds, PlayTimeBuckets, RetentionTable } from '@/components/admin/insights';
 import { PlayersPanel } from '@/components/admin/players';
+import { TournamentsAdmin } from '@/components/admin/tournaments';
 import { formatDuration as hours } from '@/components/admin/scale';
 
 // Tableau de bord administrateur (#311). L'accès est vérifié par le serveur ;
@@ -137,6 +138,8 @@ export default function Admin() {
             <div className="panel"><PlayTimeBuckets buckets={data.playTime.players} /></div>
             <div className="panel"><OnlineEnds ends={data.onlineEnds} /></div>
           </section>
+
+          <TournamentsAdmin token={token} />
 
           <PlayersPanel token={token} days={days} />
 

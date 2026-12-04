@@ -106,6 +106,55 @@ async function sendPasswordResetEmail(to, token, username) {
   });
 }
 
+const VARIANT_LABELS = { classic: 'classique', mondoubleau: 'Mondoubleau' };
+
+/**
+ * Rappel d'un tournoi auquel le joueur est inscrit (#345). Désactivable dans
+ * le profil, dont le lien figure dans l'email.
+ */
+async function sendTournamentReminder(to, username, tournament) {
+  const link = `${config.frontend.url}/tournois/${tournament.id}`;
+  const profile = `${config.frontend.url}/profil`;
+  const when = new Date(tournament.startsAt).toLocaleString('fr-FR', {
+    timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
+  });
+  const variant = VARIANT_LABELS[tournament.variant] || tournament.variant;
+  const subject = `Le tournoi « ${tournament.title} » commence bientôt`;
+  await getTransport().sendMail({
+    from: config.smtp.from,
+    to,
+    subject,
+    text: [
+      `Bonjour ${username},`,
+      '',
+      `Le tournoi « ${tournament.title} » (variante ${variant}, ${tournament.durationMin} min) commence ${when}.`,
+      'Connectez-vous à l\'heure dite et cliquez sur « Jouer » dans la page du tournoi :',
+      '',
+      link,
+      '',
+      `Pour ne plus recevoir ces rappels : ${profile}`,
+      '',
+      '— L\'équipe La Chouine',
+    ].join('\n'),
+    html: htmlDocument(subject, `
+      <p>Bonjour <strong>${escHtml(username)}</strong>,</p>
+      <p>Le tournoi <strong>« ${escHtml(tournament.title)} »</strong> (variante ${escHtml(variant)},
+         ${escHtml(tournament.durationMin)}&nbsp;min) commence <strong>${escHtml(when)}</strong>.</p>
+      <p>Connectez-vous à l'heure dite et cliquez sur « Jouer » dans la page du tournoi&nbsp;:</p>
+      <p style="margin:24px 0">
+        <a href="${escHtml(link)}"
+           style="background:#c9a14a;color:#16261d;padding:12px 24px;border-radius:8px;
+                  text-decoration:none;font-weight:700">
+          Voir le tournoi
+        </a>
+      </p>
+      <p style="font-size:13px;color:#666">
+        Vous recevez ce rappel car vous êtes inscrit à ce tournoi.
+        <a href="${escHtml(profile)}">Désactiver les rappels</a> dans votre profil.
+      </p>`),
+  });
+}
+
 function htmlDocument(title, body) {
   return `<!DOCTYPE html>
 <html lang="fr">
@@ -164,6 +213,7 @@ async function verifyTransport() {
 }
 
 module.exports = {
+  sendTournamentReminder,
   sendVerificationEmail,
   sendPasswordResetEmail,
   logMailError,

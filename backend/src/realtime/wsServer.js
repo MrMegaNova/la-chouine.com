@@ -59,6 +59,11 @@ function defaultGetRating(userId, variant) {
   return getRating(query, userId, variant);
 }
 
+// Entrée dans la file d'un tournoi (#345) : tournoi en cours, inscription au passage.
+function defaultTournamentJoin(tournamentId, userId) {
+  return require('../services/tournaments').joinable(tournamentId, userId);
+}
+
 async function defaultAreFriends(a, b) {
   const { query } = require('../db');
   const { rows } = await query(
@@ -118,6 +123,14 @@ async function attachWebSocketServer(httpServer, opts = {}) {
   const onMatchComplete = opts.onMatchComplete || defaultOnMatchComplete;
   const getRating = opts.getRating || defaultGetRating;
   const areFriends = opts.areFriends || defaultAreFriends;
+  const tournamentJoin = opts.tournamentJoin || defaultTournamentJoin;
+  // Tâches des tournois (#345), sous le verrou du sweep : rappels, clôture.
+  // Reçoit les tournois ayant une partie en cours ou une file ouverte, renvoie
+  // ceux dont la file doit être fermée. Désactivé si non fourni (server.js le
+  // branche) : les tests n'ouvrent pas de connexion à la base par ce biais.
+  const tournamentTick = opts.tournamentTick || null;
+  const tournamentTickMs = opts.tournamentTickMs ?? 10000;
+  let lastTournamentTick = 0;
   const validateUser = opts.validateUser || (async () => true);
   // Versions de jeton courantes (#232) : Map id → token_version, sans entrée pour
   // un compte supprimé. Sans fonction fournie, aucune révocation n'est vérifiée.
@@ -330,18 +343,19 @@ async function attachWebSocketServer(httpServer, opts = {}) {
   accountRemoval.setHandler(removeAccount);
 
   // ── Démarrage d'une partie (appariement ou défi) ──
-  async function startMatch(a, b, { variant, rated = true } = {}) {
+  async function startMatch(a, b, { variant, rated = true, tournamentId = null } = {}) {
     await matchmakingStore.leave(a.userId);
     await matchmakingStore.leave(b.userId);
     const session = await sessionStore.createSession({
       players: [{ userId: a.userId, name: a.name }, { userId: b.userId, name: b.name }],
-      variant, target: 3, rated, clockOptions,
+      variant, target: 3, rated, clockOptions, tournamentId,
     });
     syncClock(session, -1); // démarre l'horloge du premier coup (#141)
     syncCutDeadline(session); // arme l'échéance de la coupe (#201)
     await sessionStore.save(session);
-    notify(a.userId, { t: 'matchFound', sessionId: session.id, opponent: b.name, rated });
-    notify(b.userId, { t: 'matchFound', sessionId: session.id, opponent: a.name, rated });
+    if (tournamentId) await matchmakingStore.rememberOpponents(tournamentId, a.userId, b.userId);
+    notify(a.userId, { t: 'matchFound', sessionId: session.id, opponent: b.name, rated, tournamentId });
+    notify(b.userId, { t: 'matchFound', sessionId: session.id, opponent: a.name, rated, tournamentId });
     broadcastSession(session);
     schedulePresence();
   }
@@ -353,7 +367,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     if (!release) return;
     try {
       const pairs = await matchmakingStore.findMatches(mmParams);
-      for (const [a, b] of pairs) await startMatch(a, b, { variant: a.variant, rated: true });
+      // Parties de tournoi : classées, comme la file ordinaire (#345).
+      for (const [a, b] of pairs) await startMatch(a, b, { variant: a.variant, rated: true, tournamentId: a.tournamentId || null });
     } catch (err) { logger.error({ err }, 'mm: appariement échoué'); }
     finally { await release(); }
   }, tickMs);
@@ -432,10 +447,12 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       }
       // Sessions actives (#235) : un seul passage, un seul verrou par session ;
       // le traitement dépend de la phase.
+      const activeTournamentIds = new Set();
       for (const sid of await sessionStore.listActiveSessionIds()) {
         await sessionStore.withLock(sid, async () => {
           const s = await sessionStore.getSession(sid);
           if (!s || s.finished) return;
+          if (s.tournamentId) activeTournamentIds.add(s.tournamentId);
           if (s.state.phase === 'cut') return sweepCut(s);
           if (s.state.phase === 'cutReveal') return sweepReveal(s);
           return sweepClock(s);
@@ -457,7 +474,25 @@ async function attachWebSocketServer(httpServer, opts = {}) {
         notify(c.from, { t: 'challenge', status: 'expired', challengeId: id });
         notifier.notifyUser(c.to, { kind: 'challengeCancelled', challengeId: id });
       }
+      if (tournamentTick && Date.now() - lastTournamentTick >= tournamentTickMs) {
+        lastTournamentTick = Date.now();
+        await runTournamentTick(activeTournamentIds);
+      }
     } finally { await release(); }
+  }
+
+  // Tournois (#345) : ferme la file des tournois terminés ou annulés, et
+  // prévient les joueurs qui y attendaient.
+  async function runTournamentTick(activeTournamentIds) {
+    try {
+      const queued = await matchmakingStore.tournamentQueues();
+      const toClose = await tournamentTick({ activeTournamentIds, queuedTournamentIds: queued });
+      for (const tournamentId of toClose) {
+        const waiting = await matchmakingStore.closeTournament(tournamentId);
+        for (const uid of waiting) notify(uid, { t: 'queue', status: 'closed', reason: 'tournament-over', tournamentId });
+        if (waiting.length) schedulePresence();
+      }
+    } catch (err) { logger.error({ err }, 'tournois : tâche périodique échouée'); }
   }
 
   // ── File d'attente ──
@@ -472,11 +507,21 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       if (await sessionStore.sessionIdForUser(user.id)) {
         return send(ws, { t: 'error', error: 'Une partie est déjà en cours.' });
       }
-      const variant = msg.variant === 'mondoubleau' ? 'mondoubleau' : 'classic';
+      // File d'un tournoi en cours (#345) : la variante est celle du tournoi.
+      let tournamentId = null;
+      let variant = msg.variant === 'mondoubleau' ? 'mondoubleau' : 'classic';
+      if (msg.tournamentId !== undefined) {
+        let res;
+        try { res = await tournamentJoin(msg.tournamentId, user.id); }
+        catch { return send(ws, { t: 'error', error: 'Tournoi indisponible.' }); }
+        if (res.error) return send(ws, { t: 'queue', status: 'closed', reason: 'tournament-unavailable', error: res.error, tournamentId: msg.tournamentId });
+        tournamentId = res.tournament.id;
+        variant = res.tournament.variant;
+      }
       try {
         const rating = await getRating(user.id, variant);
-        await matchmakingStore.join({ userId: user.id, name: user.username || 'Joueur', rating, variant });
-        send(ws, { t: 'queue', status: 'searching', variant, rating });
+        await matchmakingStore.join({ userId: user.id, name: user.username || 'Joueur', rating, variant, tournamentId });
+        send(ws, { t: 'queue', status: 'searching', variant, rating, tournamentId });
         schedulePresence();
       } catch { send(ws, { t: 'error', error: 'File d’attente indisponible.' }); }
       return;

@@ -24,17 +24,19 @@ function windowFor(ticket, now, params) {
 /**
  * Apparie une liste de tickets (une seule variante) par plus proche voisin Elo,
  * dans la fenêtre élargie par l'attente. Pur : ne mute pas l'entrée.
+ * `canPair(a, b, now)` (facultatif) écarte des paires, par exemple une revanche
+ * immédiate en tournoi (#345) : le voisin suivant est alors essayé.
  * @returns {Array<[ticket, ticket]>} paires formées
  */
-function pairTickets(tickets, params, now) {
+function pairTickets(tickets, params, now, canPair = null) {
   const sorted = [...tickets].sort((a, b) => a.rating - b.rating);
   const used = new Set();
   const pairs = [];
   for (let i = 0; i < sorted.length; i++) {
     if (used.has(sorted[i].userId)) continue;
-    // Plus proche voisin (par Elo) non encore apparié.
+    // Plus proche voisin (par Elo) non encore apparié, et accepté par canPair.
     let j = i + 1;
-    while (j < sorted.length && used.has(sorted[j].userId)) j++;
+    while (j < sorted.length && (used.has(sorted[j].userId) || (canPair && !canPair(sorted[i], sorted[j], now)))) j++;
     if (j >= sorted.length) continue;
     const gap = Math.abs(sorted[i].rating - sorted[j].rating);
     // Appariés si l'écart tient dans la fenêtre de l'un OU l'autre (le plus
@@ -122,4 +124,15 @@ class Matchmaker {
   }
 }
 
-module.exports = { Matchmaker, windowFor, pairTickets };
+/**
+ * Tournoi (#345) : pas de revanche immédiate contre le dernier adversaire,
+ * sauf après `rematchAfterMs` d'attente pour l'un des deux (peu d'inscrits).
+ */
+function avoidRematch(rematchAfterMs) {
+  return (a, b, now) => {
+    if (a.lastOpponent !== b.userId && b.lastOpponent !== a.userId) return true;
+    return now - Math.min(a.joinedAt, b.joinedAt) >= rematchAfterMs;
+  };
+}
+
+module.exports = { Matchmaker, windowFor, pairTickets, avoidRematch };

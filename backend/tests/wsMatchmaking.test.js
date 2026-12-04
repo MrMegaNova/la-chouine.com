@@ -74,3 +74,68 @@ test('matchmaking WS : deux joueurs en file sont appariés et reçoivent leur pa
   assert.ok(st1.state.players[st1.state.you].hand, 'sa propre main est visible');
   assert.equal(st1.state.players[1 - st1.state.you].hand, undefined, 'la main adverse est masquée');
 });
+
+test('tournoi WS : file du tournoi, partie classée liée au tournoi, fermeture de la file (#345)', async (t) => {
+  const redis = useMockRedis(6); await flush(redis); await bus.stop();
+  const server = http.createServer();
+  const open = new Set(['T-ok']);
+  const recorded = [];
+  let close = [];
+  const handle = await attachWebSocketServer(server, {
+    tickMs: 15,
+    sweepMs: 15,
+    tournamentTickMs: 15,
+    getRating: () => Promise.resolve(1500),
+    onMatchComplete: (o) => { recorded.push(o); },
+    tournamentJoin: async (id) => (open.has(id)
+      ? { tournament: { id, variant: 'mondoubleau' } }
+      : { error: 'Le tournoi est terminé.' }),
+    tournamentTick: async ({ queuedTournamentIds }) => { const c = close.filter(id => queuedTournamentIds.includes(id)); close = []; return c; },
+  });
+  await new Promise(r => server.listen(0, r));
+  const port = server.address().port;
+  t.after(async () => { handle.stop(); server.close(); await closeRedis(); });
+
+  const connect = (id, name) => {
+    const ws = new WebSocket(`ws://localhost:${port}/ws?token=${signToken({ id, username: name })}`);
+    const msgs = [];
+    ws.on('message', d => msgs.push(JSON.parse(d.toString())));
+    t.after(() => ws.close());
+    return { ws, msgs };
+  };
+  const p1 = connect('t1', 'Alice'), p2 = connect('t2', 'Bob'), p3 = connect('t3', 'Chloé');
+  await Promise.all([p1, p2, p3].map(p => once(p.ws, 'open')));
+
+  // Tournoi fermé : refus explicite, pas de mise en file.
+  p3.ws.send(JSON.stringify({ t: 'queue', action: 'join', tournamentId: 'T-fini' }));
+  await delay(60);
+  const refused = p3.msgs.find(m => m.t === 'queue' && m.status === 'closed');
+  assert.equal(refused?.error, 'Le tournoi est terminé.');
+
+  // Deux joueurs du tournoi, variante imposée par le tournoi.
+  p1.ws.send(JSON.stringify({ t: 'queue', action: 'join', tournamentId: 'T-ok', variant: 'classic' }));
+  p2.ws.send(JSON.stringify({ t: 'queue', action: 'join', tournamentId: 'T-ok' }));
+  await delay(150);
+  const searching = p1.msgs.find(m => m.t === 'queue' && m.status === 'searching');
+  assert.deepEqual([searching.variant, searching.tournamentId], ['mondoubleau', 'T-ok']);
+  const found = p1.msgs.find(m => m.t === 'matchFound');
+  assert.equal(found?.tournamentId, 'T-ok');
+  assert.equal(found.rated, true, 'partie de tournoi classée');
+  const state = p1.msgs.filter(m => m.t === 'state').pop().state;
+  assert.equal(state.tournamentId, 'T-ok');
+  assert.equal(state.variant, 'mondoubleau');
+
+  // Abandon : le résultat transmis à l'enregistrement porte le tournoi.
+  p1.ws.send(JSON.stringify({ t: 'action', action: { type: 'forfeit' } }));
+  await delay(80);
+  assert.equal(recorded[0]?.tournamentId, 'T-ok');
+  assert.equal(recorded[0].endReason, 'abandon');
+
+  // Le tournoi se termine pendant que Chloé attend : elle est prévenue.
+  p3.ws.send(JSON.stringify({ t: 'queue', action: 'join', tournamentId: 'T-ok' }));
+  await delay(60);
+  close = ['T-ok'];
+  await delay(120);
+  const closed = p3.msgs.filter(m => m.t === 'queue' && m.status === 'closed').pop();
+  assert.deepEqual([closed?.reason, closed?.tournamentId], ['tournament-over', 'T-ok']);
+});

@@ -9,6 +9,7 @@ const presenceStore = require('../realtime/presenceStore');
 const geo = require('../services/geo');
 const { IP_RETENTION_DAYS } = require('../services/visits');
 const config = require('../config');
+const tournaments = require('../services/tournaments');
 
 // Démarrage du processus : date du dernier déploiement du serveur.
 const STARTED_AT = new Date().toISOString();
@@ -443,6 +444,57 @@ router.get('/players/:id', async (req, res) => {
     });
   } catch (err) {
     req.log.error({ err }, 'GET /admin/players/:id');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// ─── Tournois (#345) ──────────────────────────────────────────────────────────
+
+router.get('/tournaments', async (req, res) => {
+  try {
+    res.json({ tournaments: await tournaments.adminList() });
+  } catch (err) {
+    req.log.error({ err }, 'GET /admin/tournaments');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+router.post('/tournaments', async (req, res) => {
+  const { value, error } = tournaments.validateInput(req.body);
+  if (error) return res.status(422).json({ error });
+  try {
+    res.status(201).json({ id: await tournaments.create(value) });
+  } catch (err) {
+    req.log.error({ err }, 'POST /admin/tournaments');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+router.put('/tournaments/:id', async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Tournoi introuvable.' });
+  const { value, error } = tournaments.validateInput(req.body);
+  if (error) return res.status(422).json({ error });
+  try {
+    if (!(await tournaments.update(req.params.id, value))) {
+      return res.status(409).json({ error: 'Seul un tournoi qui n’a pas commencé peut être modifié.' });
+    }
+    res.status(204).end();
+  } catch (err) {
+    req.log.error({ err }, 'PUT /admin/tournaments/:id');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// Annulation : la file du tournoi est fermée par la tâche périodique.
+router.post('/tournaments/:id/cancel', async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Tournoi introuvable.' });
+  try {
+    if (!(await tournaments.cancel(req.params.id))) {
+      return res.status(409).json({ error: 'Ce tournoi est déjà terminé ou annulé.' });
+    }
+    res.status(204).end();
+  } catch (err) {
+    req.log.error({ err }, 'POST /admin/tournaments/:id/cancel');
     res.status(500).json({ error: 'Erreur interne.' });
   }
 });

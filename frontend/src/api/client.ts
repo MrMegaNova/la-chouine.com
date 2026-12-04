@@ -81,6 +81,7 @@ export interface MeResponse {
   isAdmin?: boolean;           // accès au tableau de bord (#311)
   hasPassword?: boolean;       // faux pour un compte créé avec Google, Facebook ou Apple
   providers?: OAuthProvider[]; // fournisseurs rattachés au compte
+  tournamentEmails?: boolean;  // rappels par email des tournois (#345)
 }
 
 // ─── Connexion avec Google, Facebook ou Apple ────────────────────────────────
@@ -158,6 +159,9 @@ export const invitationsApi = {
 };
 
 export const usersApi = {
+  setPreferences: (prefs: { tournamentEmails: boolean }, token: string) =>
+    apiCall<{ tournamentEmails: boolean; error?: string }>('PUT', '/users/me/preferences', prefs, token),
+
   invitation: (token: string) =>
     apiCall<{ url: string; invitedCount: number }>('GET', '/users/me/invitation', undefined, token),
 
@@ -377,4 +381,65 @@ export const adminApi = {
   },
   player: (id: string, days: number, token: string) =>
     apiCall<AdminPlayerSheet & { error?: string }>('GET', `/admin/players/${encodeURIComponent(id)}?days=${days}`, undefined, token),
+};
+
+// ─── Tournois (#345) ──────────────────────────────────────────────────────────
+
+export type TournamentPhase = 'upcoming' | 'running' | 'closing' | 'finished' | 'cancelled';
+
+export interface Tournament {
+  id: string;
+  title: string;
+  variant: 'classic' | 'mondoubleau';
+  startsAt: string;
+  endsAt: string;
+  durationMin: number;
+  weekly: boolean;
+  status: 'scheduled' | 'finished' | 'cancelled';
+  phase: TournamentPhase;
+  players: number;
+  registered?: boolean;
+}
+
+export interface Standing {
+  rank: number;
+  userId: string;
+  username: string;
+  avatar: string | null;
+  points: number;
+  games: number;
+  wins: number;
+  chouines: number;
+}
+
+export interface TournamentPoints { win: number; loss: number; chouine: number }
+
+export interface TournamentInput {
+  title: string;
+  variant: 'classic' | 'mondoubleau';
+  startsAt: string;
+  durationMin: number;
+  weekly: boolean;
+}
+
+export const tournamentsApi = {
+  list: (token?: string | null) =>
+    apiCall<{ points: TournamentPoints; open: Tournament[]; past: Array<Tournament & { podium: Standing[] }>; error?: string }>(
+      'GET', '/tournaments', undefined, token),
+  get: (id: string, token?: string | null) =>
+    apiCall<{ points: TournamentPoints; tournament: Tournament & { standings: Standing[] }; error?: string }>(
+      'GET', `/tournaments/${encodeURIComponent(id)}`, undefined, token),
+  register: (id: string, token: string) =>
+    apiCall<{ error?: string }>('POST', `/tournaments/${encodeURIComponent(id)}/registration`, undefined, token),
+  unregister: (id: string, token: string) =>
+    apiCall<{ error?: string }>('DELETE', `/tournaments/${encodeURIComponent(id)}/registration`, undefined, token),
+
+  adminList: (token: string) =>
+    apiCall<{ tournaments: Tournament[]; error?: string }>('GET', '/admin/tournaments', undefined, token),
+  create: (input: TournamentInput, token: string) =>
+    apiCall<{ id: string; error?: string }>('POST', '/admin/tournaments', input, token),
+  update: (id: string, input: TournamentInput, token: string) =>
+    apiCall<{ error?: string }>('PUT', `/admin/tournaments/${encodeURIComponent(id)}`, input, token),
+  cancel: (id: string, token: string) =>
+    apiCall<{ error?: string }>('POST', `/admin/tournaments/${encodeURIComponent(id)}/cancel`, undefined, token),
 };

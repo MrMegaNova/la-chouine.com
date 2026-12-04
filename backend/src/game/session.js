@@ -43,8 +43,9 @@ class GameSession {
    * @param {string}  [o.variant] 'classic' | 'mondoubleau'
    * @param {number}  [o.target]  3 | 5
    * @param {boolean} [o.rated]   false = partie amicale, sans incidence Elo (#47)
+   * @param {string}  [o.tournamentId] partie d'un tournoi (#345)
    */
-  constructor({ id, players, variant = 'classic', target = 3, rated = true, clockOptions }) {
+  constructor({ id, players, variant = 'classic', target = 3, rated = true, clockOptions, tournamentId = null }) {
     if (!Array.isArray(players) || players.length !== 2) {
       throw new Error('GameSession : exactement 2 joueurs requis (v1).');
     }
@@ -53,6 +54,7 @@ class GameSession {
     this.variant = variant;
     this.target = target;
     this.rated = rated !== false;
+    this.tournamentId = tournamentId;
 
     this.finished = false;
     this.matchResult = null;        // { winnerSeat, scores } à la fin du match
@@ -368,6 +370,7 @@ class GameSession {
       variant: this.variant,
       target: this.target,
       rated: this.rated,
+      tournamentId: this.tournamentId,
       startedAt: this.startedAt,
       // Fin de la partie (#346) : score atteint, abandon ou temps écoulé.
       endReason: forfeit ? forfeit.reason : 'normal',
@@ -396,6 +399,7 @@ class GameSession {
       variant: this.variant,
       target: this.target,
       rated: this.rated,
+      tournamentId: this.tournamentId, // partie de tournoi (#345)
       names: s.names,
       scores: s.scores,
       trump: s.trump,
@@ -463,6 +467,7 @@ class GameSession {
       variant: this.variant,
       target: this.target,
       rated: this.rated,
+      tournamentId: this.tournamentId,
       finished: this.finished,
       matchResult: this.matchResult,
       lastTrick: this.lastTrick,
@@ -486,6 +491,7 @@ class GameSession {
     s.variant = data.variant;
     s.target = data.target;
     s.rated = data.rated;
+    s.tournamentId = data.tournamentId ?? null;
     s.finished = data.finished;
     s.matchResult = data.matchResult;
     s.lastTrick = data.lastTrick;

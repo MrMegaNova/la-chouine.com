@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { PlayingCard } from '@/components/game/PlayingCard';
 import { OnlineCta } from '@/components/online/OnlineCta';
+import { TournamentBanner } from '@/components/tournaments/TournamentBanner';
 import { useGameLauncher } from '@/hooks/useGameLauncher';
 import type { Card } from '@/game/types';
 
@@ -63,6 +64,7 @@ export default function Home() {
                 La partie démarre aussitôt, sans inscription : à deux, variante classique, niveau Confirmé, en 3 points.
               </p>
               <OnlineCta />
+              <TournamentBanner style={{ marginTop: 16 }} />
             </div>
             <HeroFan />
           </div>

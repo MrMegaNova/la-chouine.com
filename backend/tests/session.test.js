@@ -375,3 +375,15 @@ test('snapshotFor : ne fournit pas les coups légaux au joueur dont ce n’est p
   const snapOpp = sess.snapshotFor('u2'); // siège 1, pas son tour
   assert.equal(snapOpp.players[1].legalMoves, undefined);
 });
+
+test('tournoi : l’identifiant traverse la sérialisation et l’issue du match (#345)', () => {
+  const sess = new GameSession({ id: 's1', players: [{ userId: 'u1', name: 'A' }, { userId: 'u2', name: 'B' }], tournamentId: 'T9' });
+  const back = GameSession.fromJSON(JSON.parse(JSON.stringify(sess.toJSON())));
+  assert.equal(back.tournamentId, 'T9');
+  assert.equal(back.snapshotFor('u1').tournamentId, 'T9');
+  back.forfeit(0, 'abandon');
+  assert.equal(back.getMatchOutcome().tournamentId, 'T9');
+  const plain = new GameSession({ id: 's2', players: [{ userId: 'u1', name: 'A' }, { userId: 'u2', name: 'B' }] });
+  assert.equal(plain.getMatchOutcome(), null);
+  assert.equal(GameSession.fromJSON(JSON.parse(JSON.stringify({ ...plain.toJSON(), tournamentId: undefined }))).tournamentId, null);
+});
