@@ -4,6 +4,10 @@ import { useAuthStore } from '@/store/authStore';
 import { useOnlineStore } from '@/store/onlineStore';
 import { GameTable, type GameController } from './GameTable';
 import { playSound } from '@/sound/sounds';
+import { InviteFriend } from '@/components/InviteFriend';
+
+// Délai de recherche sans adversaire au-delà duquel on propose d'inviter quelqu'un (#354).
+export const INVITE_AFTER_S = 15;
 
 // Pilote l'expérience PvP en ligne, rendue en overlay plein écran :
 //   - recherche d'adversaire (file d'attente) → écran d'attente,
@@ -34,6 +38,7 @@ export function OnlinePvP() {
         tournament={!!o.tournamentId}
         tournamentOver={o.tournamentOver}
         startedAt={o.searchStartedAt}
+        canInvite={!o.tournamentId}
         onCancel={() => o.cancelSearch()}
         onHome={() => { o.leave(); navigate('/'); }}
         onStandings={o.tournamentId ? () => { const id = o.tournamentId; o.leave(); navigate(`/tournois/${id}`); } : null}
@@ -200,8 +205,8 @@ function ForfeitEnd({
   );
 }
 
-function Waiting({
-  status, opponent, error, rated, tournament, tournamentOver, startedAt, onCancel, onHome, onStandings,
+export function Waiting({
+  status, opponent, error, rated, tournament, tournamentOver, startedAt, canInvite = false, onCancel, onHome, onStandings,
 }: {
   status: 'searching' | 'found' | 'error';
   opponent: string | null;
@@ -211,10 +216,14 @@ function Waiting({
   tournamentOver: boolean;
   onStandings: (() => void) | null;
   startedAt: number | null;
+  // Proposer le lien d'invitation quand la recherche s'éternise (#354).
+  canInvite?: boolean;
   onCancel: () => void;
   onHome: () => void;
 }) {
-  const [elapsed, setElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(() =>
+    startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0);
+  const showInvite = canInvite && status === 'searching' && elapsed >= INVITE_AFTER_S;
   useEffect(() => {
     if (status !== 'searching' || !startedAt) return;
     const id = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500);
@@ -225,9 +234,11 @@ function Waiting({
     <div style={{
       position: 'fixed', inset: 0, zIndex: 70,
       background: 'radial-gradient(120% 80% at 50% 22%, #1a4233 0%, #0c2018 60%, #081710 100%)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
+      display: 'flex', padding: 18, overflowY: 'auto',
     }}>
-      <div style={{ textAlign: 'center', maxWidth: 380, padding: 32, border: '1px solid var(--gold)', borderRadius: 20, background: '#102a20' }}>
+      {/* margin auto plutôt qu'alignItems: center : centré, mais défilable sans
+          couper le haut quand l'encart d'invitation allonge la carte (#354). */}
+      <div style={{ margin: 'auto', textAlign: 'center', maxWidth: 380, padding: 32, border: '1px solid var(--gold)', borderRadius: 20, background: '#102a20' }}>
         {status === 'searching' && (
           <>
             <style>{'@keyframes lc-spin{to{transform:rotate(360deg)}}'}</style>
@@ -244,6 +255,13 @@ function Waiting({
                 ? 'Vous affronterez le prochain inscrit disponible, si possible un autre que votre dernier adversaire.'
                 : 'On vous met en relation avec un joueur de niveau proche.'} {elapsed}s
             </p>
+            {showInvite && (
+              <InviteFriend
+                title="Personne pour le moment ?"
+                intro="Invitez quelqu'un à vous rejoindre : la recherche continue pendant ce temps."
+                style={{ textAlign: 'left' }}
+              />
+            )}
             <button className="btn btn--ghost btn--full" onClick={onCancel}>Annuler</button>
           </>
         )}

@@ -3,8 +3,17 @@ import { usersApi } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { displayInviteUrl } from '@/invitation';
 
+const DEFAULT_INTRO = 'Envoyez ce lien à une personne sans compte. Une fois son email vérifié, vous deviendrez '
+  + 'amis et vous recevrez le badge Ambassadeur.';
+
 // Lien d'invitation personnel (#295) : à copier, ou à partager si l'appareil le permet.
-export function InviteFriend() {
+// Titre et texte d'introduction adaptables : l'écran d'attente de la recherche
+// d'adversaire le propose aussi quand personne n'est trouvé (#354).
+export function InviteFriend({ title = 'Inviter un ami', intro = DEFAULT_INTRO, style }: {
+  title?: string;
+  intro?: string;
+  style?: React.CSSProperties;
+} = {}) {
   const token = useAuthStore(s => s.token);
   const [invitation, setInvitation] = useState<{ url: string; invitedCount: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -57,14 +66,11 @@ export function InviteFriend() {
   const count = invitation?.invitedCount ?? 0;
 
   return (
-    <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="invite-friend-title">
+    <section className="panel" style={{ marginBottom: 16, ...style }} aria-labelledby="invite-friend-title">
       <h3 id="invite-friend-title" style={{ fontFamily: 'var(--serif)', fontSize: 24, marginBottom: 4 }}>
-        Inviter un ami
+        {title}
       </h3>
-      <p style={{ fontSize: 16, marginBottom: 12 }}>
-        Envoyez ce lien à une personne sans compte. Une fois son email vérifié, vous deviendrez
-        amis et vous recevrez le badge Ambassadeur.
-      </p>
+      <p style={{ fontSize: 16, marginBottom: 12 }}>{intro}</p>
 
       {failed && <p className="form-error" role="alert" style={{ fontSize: 16 }}>Impossible d'obtenir votre lien pour le moment.</p>}
 
