@@ -6,6 +6,12 @@ const required = (name) => {
   return v;
 };
 
+/** Entier strictement positif lu dans l'environnement, sinon la valeur par défaut. */
+const positiveInt = (raw, fallback) => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
+
 module.exports = {
   port: parseInt(process.env.PORT || '3000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -50,6 +56,12 @@ module.exports = {
 
   frontend: {
     url: process.env.FRONTEND_URL || 'https://la-chouine.com',
+  },
+
+  tournaments: {
+    // Annonces de tournoi envoyées au plus par heure glissante : le serveur
+    // SMTP limite le nombre d'emails. Valeur absente ou invalide : 25.
+    announcementsPerHour: positiveInt(process.env.TOURNAMENT_ANNOUNCEMENTS_PER_HOUR, 25),
   },
 
   // Version déployée (tableau de bord administrateur), posée par l'image Docker.
