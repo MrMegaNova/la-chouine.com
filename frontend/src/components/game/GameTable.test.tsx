@@ -190,3 +190,22 @@ describe('<GameTable> — consultation des plis (#74/#95)', () => {
     expect(screen.queryByRole('heading', { name: 'Mes plis' })).toBeNull();
   });
 });
+
+describe('<GameTable> — règles', () => {
+  it('le bouton « Règles » ouvre puis ferme l’aide-mémoire sans quitter la partie', async () => {
+    const user = userEvent.setup();
+    const ctrl = makeController(makeGame());
+    render(<GameTable controller={ctrl} />);
+
+    const btn = screen.getByRole('button', { name: /Règles/ });
+    expect(btn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(btn);
+    expect(btn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('complementary', { name: 'Aide-mémoire' })).toBeInTheDocument();
+    expect(screen.getByText('Le premier à 3 coups gagne la partie.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Fermer l’aide-mémoire' }));
+    expect(screen.queryByRole('complementary', { name: 'Aide-mémoire' })).not.toBeInTheDocument();
+    expect(ctrl.quitGame).not.toHaveBeenCalled();
+  });
+});
