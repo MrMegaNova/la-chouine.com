@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useGameSounds } from '@/sound/useGameSounds';
 import { SoundToggle } from './SoundToggle';
 import { useGameStore } from '@/store/gameStore';
@@ -9,6 +9,7 @@ import { PlayingCard } from './PlayingCard';
 import { HandResult } from './HandResult';
 import { TurnTimer } from './TurnTimer';
 import { DealerCut } from './DealerCut';
+import { RulesPanel } from './RulesPanel';
 import type { Card, Combo, GameState, HandResult as HandResultType } from '@/game/types';
 import styles from './GameTable.module.scss';
 
@@ -53,6 +54,9 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
   // dernier pli ramassé par l'adversaire (seul pli adverse que la règle
   // autorise à revoir — même si on a ramassé des plis depuis).
   const [tricksView, setTricksView] = useState<'mine' | 'opp' | null>(null);
+  // Aide-mémoire des règles, consultable pendant la partie.
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const closeRules = useCallback(() => setRulesOpen(false), []);
   // Annonce en attente (#77) : sélectionnée, elle se valide en jouant une
   // carte qui la compose (la règle : annoncer = jouer en même temps).
   const [pendingAnnounce, setPendingAnnounce] = useState<Combo | null>(null);
@@ -154,6 +158,15 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
       <div className={styles.topBar}>
         <button className="btn btn--ghost btn--sm" onClick={() => quitGame()}>← Quitter</button>
         <SoundToggle />
+        <button
+          type="button"
+          className={`btn btn--ghost btn--sm ${rulesOpen ? styles.rulesOn : ''}`}
+          aria-expanded={rulesOpen}
+          aria-controls="rules-panel"
+          onClick={() => setRulesOpen(o => !o)}
+        >
+          <span aria-hidden="true">📖</span> Règles
+        </button>
         <div className={styles.scoreRow}>
           {game.names.map((name, i) => {
             // L'encart (nom + score) ouvre le profil dans un NOUVEL onglet (#85) :
@@ -185,6 +198,8 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
         <TrumpBadge trump={game.trump} variant={game.variant} target={game.target} />
       </div>
 
+      <div className={styles.stage}>
+      <div className={styles.stageMain}>
       {/* Horloge de coup (#141) — partie classée en ligne, visible des deux. */}
       <div style={{ display: 'flex', justifyContent: 'center', padding: '2px 0' }}>
         <TurnTimer me={me} names={game.names} />
@@ -347,6 +362,18 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
             })
           )}
         </div>
+      </div>
+      </div>
+
+      {rulesOpen && (
+        <RulesPanel
+          variant={game.variant}
+          playerCount={n}
+          target={game.target}
+          online={!!ctrl.online}
+          onClose={closeRules}
+        />
+      )}
       </div>
 
       {/* Gate screen */}

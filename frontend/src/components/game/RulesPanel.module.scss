@@ -1,0 +1,120 @@
+// Aide-mémoire des règles (table de jeu). Ordinateur : colonne à droite du
+// tapis, qui reste jouable. Écran étroit : feuille montant du bas, sur un voile.
+
+.panel {
+  flex: 0 0 380px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #0e2419;
+  border-left: 1px solid rgba(201, 161, 74, 0.4);
+  box-shadow: -18px 0 40px rgba(0, 0, 0, 0.35);
+}
+
+.backdrop { display: none; }
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(201, 161, 74, 0.2);
+}
+.title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 900;
+  font-size: 22px;
+}
+.tag {
+  font-size: var(--fs-small);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 161, 74, 0.4);
+  color: var(--gold-soft);
+  white-space: nowrap;
+}
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  font-size: 15px;
+  line-height: 1.45;
+
+  section { display: flex; flex-direction: column; gap: 6px; }
+  p { margin: 0; }
+}
+.h {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+}
+
+.values {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+.value {
+  padding: 6px 0;
+  border-radius: 8px;
+  background: rgba(247, 240, 223, 0.06);
+  b { display: block; font-family: var(--serif); font-size: 17px; }
+}
+
+.announces {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  > div { display: flex; justify-content: space-between; gap: 12px; }
+  dt { min-width: 0; }
+  dd { margin: 0; font-weight: 700; text-align: right; white-space: nowrap; }
+}
+.win { color: var(--gold-soft); }
+
+.foot {
+  padding: 12px 18px 16px;
+  border-top: 1px solid rgba(201, 161, 74, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.link { color: var(--gold-soft); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.note { margin: 0; font-size: var(--fs-small); color: var(--cream-2); }
+
+@media (max-width: 860px) {
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: rgba(4, 10, 7, 0.55);
+  }
+  .panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 71;
+    max-height: 80vh;
+    max-height: 80dvh;
+    border-left: 0;
+    border-top: 1px solid rgba(201, 161, 74, 0.45);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -18px 40px rgba(0, 0, 0, 0.35);
+  }
+  .head { padding: 12px 14px; }
+  .title { font-size: 20px; }
+  .body { padding: 14px; gap: 16px; font-size: 14px; }
+  .foot { padding: 10px 14px calc(14px + env(safe-area-inset-bottom)); }
+}

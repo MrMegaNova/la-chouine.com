@@ -47,6 +47,24 @@
   background: rgba(201, 161, 74, 0.1);
 }
 
+// Tapis et, à sa droite, l'aide-mémoire des règles quand il est ouvert.
+.stage {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.stageMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rulesOn {
+  border-color: var(--gold) !important;
+  background: rgba(201, 161, 74, 0.14) !important;
+  color: var(--gold-soft) !important;
+}
+
 .felt {
   flex: 1;
   position: relative;
