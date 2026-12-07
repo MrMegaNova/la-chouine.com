@@ -33,12 +33,12 @@ async function cleanup() {
 }
 
 let seq = 0;
-async function createUser({ admin = false, verified = true, emails = true } = {}) {
+async function createUser({ admin = false, verified = true, emails = true, announcements = true } = {}) {
   const username = `trn_${process.pid}_${++seq}`;
   const { rows } = await pool.query(
-    `INSERT INTO users (username, email, password_hash, email_verified, is_admin, tournament_emails)
-     VALUES ($1, $2, 'x', $3, $4, $5) RETURNING id, username, email`,
-    [username, `${username}${DOMAIN}`, verified, admin, emails]);
+    `INSERT INTO users (username, email, password_hash, email_verified, is_admin, tournament_emails, tournament_announcements)
+     VALUES ($1, $2, 'x', $3, $4, $5, $6) RETURNING id, username, email`,
+    [username, `${username}${DOMAIN}`, verified, admin, emails, announcements]);
   return { ...rows[0], token: signToken({ id: rows[0].id, username }) };
 }
 
@@ -285,10 +285,53 @@ test('rappel par email : une heure avant, une seule fois, aux inscrits qui l’a
   assert.equal(await t.sendReminders({ send }), 0, 'déjà envoyé');
 });
 
+test('annonce par email : chaque nouveau tournoi, une seule fois, à tous ceux qui l’acceptent', async () => {
+  const [yes, off, unverified, remindersOff] = [
+    await createUser(), await createUser({ announcements: false }), await createUser({ verified: false }),
+    await createUser({ emails: false })];
+  const upcoming = await createTournament({ startInMin: 3 * 24 * 60, suffix: ' annoncé' });
+  const started = await createTournament({ startInMin: -10, suffix: ' commencé' });
+  const cancelled = await createTournament({ startInMin: 120, status: 'cancelled', suffix: ' annulé' });
+
+  // La base est partagée : on ne regarde que les destinataires et tournois de ce fichier.
+  const sent = [];
+  const send = async (to, username, tournament) => {
+    if (to.endsWith(DOMAIN) && tournament.title.startsWith(TITLE)) sent.push({ to, id: tournament.id });
+  };
+  await t.sendAnnouncements({ send });
+  const forUpcoming = sent.filter(s => s.id === upcoming).map(s => s.to);
+  assert.ok(forUpcoming.includes(yes.email));
+  assert.ok(forUpcoming.includes(remindersOff.email), 'annonces et rappels sont deux préférences distinctes');
+  assert.ok(!forUpcoming.includes(off.email));
+  assert.ok(!forUpcoming.includes(unverified.email));
+  assert.ok(!sent.some(s => s.id === started || s.id === cancelled), 'ni commencé, ni annulé');
+
+  sent.length = 0;
+  await t.sendAnnouncements({ send });
+  assert.ok(!sent.some(s => s.id === upcoming), 'déjà annoncé');
+});
+
+test('clôture d’un hebdomadaire : l’édition suivante est annoncée', async () => {
+  const u = await createUser();
+  const id = await createTournament({ startInMin: -70, durationMin: 60, weekly: true, suffix: ' hebdo annonce' });
+  await pool.query(`UPDATE tournaments SET announced_at = NOW() WHERE id = $1`, [id]);
+  const sent = [];
+  const send = async (to, username, tournament) => {
+    if (to === u.email && tournament.title === `${TITLE} hebdo annonce`) sent.push(tournament.id);
+  };
+  await t.tick({ sendAnnouncement: send });
+  // L'envoi n'est pas attendu par la tâche : on lui laisse le temps de partir.
+  for (let i = 0; i < 50 && !sent.length; i++) await new Promise(r => setTimeout(r, 20));
+  const next = await pool.query(
+    `SELECT id FROM tournaments WHERE title = $1 AND status = 'scheduled'`, [`${TITLE} hebdo annonce`]);
+  assert.equal(next.rowCount, 1);
+  assert.deepEqual(sent, [next.rows[0].id]);
+});
+
 test('tâche périodique : ferme la file des tournois qui ne sont plus en cours', async () => {
   const running = await createTournament({ startInMin: -10 });
   const cancelled = await createTournament({ startInMin: -10, status: 'cancelled' });
-  const toClose = await t.tick({ queuedTournamentIds: [running, cancelled] });
+  const toClose = await t.tick({ queuedTournamentIds: [running, cancelled], sendAnnouncement: async () => {} });
   assert.ok(toClose.includes(cancelled));
   assert.ok(!toClose.includes(running));
 });
@@ -300,6 +343,20 @@ test('préférence : rappels de tournoi désactivables', async () => {
   assert.equal((await auth(request.get('/api/users/me'), u)).body.tournamentEmails, true);
   assert.equal((await auth(request.put('/api/users/me/preferences'), u).send({ tournamentEmails: 'non' })).status, 422);
   const res = await auth(request.put('/api/users/me/preferences'), u).send({ tournamentEmails: false });
-  assert.deepEqual(res.body, { tournamentEmails: false });
+  assert.deepEqual(res.body, { tournamentEmails: false, tournamentAnnouncements: true });
   assert.equal((await auth(request.get('/api/users/me'), u)).body.tournamentEmails, false);
+});
+
+test('préférence : annonces de tournoi activées par défaut, désactivables à part des rappels', async () => {
+  const u = await createUser();
+  const me = (await auth(request.get('/api/users/me'), u)).body;
+  assert.equal(me.tournamentAnnouncements, true);
+  assert.equal((await auth(request.put('/api/users/me/preferences'), u).send({})).status, 422);
+  assert.equal((await auth(request.put('/api/users/me/preferences'), u)
+    .send({ tournamentAnnouncements: false, tournamentEmails: 'oui' })).status, 422, 'tout ou rien');
+  const res = await auth(request.put('/api/users/me/preferences'), u).send({ tournamentAnnouncements: false });
+  assert.deepEqual(res.body, { tournamentEmails: true, tournamentAnnouncements: false });
+  const after = (await auth(request.get('/api/users/me'), u)).body;
+  assert.equal(after.tournamentAnnouncements, false);
+  assert.equal(after.tournamentEmails, true);
 });

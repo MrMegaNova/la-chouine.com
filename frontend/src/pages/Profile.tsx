@@ -350,30 +350,57 @@ function DeleteAccountSection({ deleting }: { deleting: React.MutableRefObject<b
   );
 }
 
-// Rappels par email des tournois (#345) : activés par défaut, désactivables ici
-// (lien présent dans chaque email de rappel).
+// Emails des tournois (#345), activés par défaut et désactivables ici (lien
+// présent dans chaque email) : annonce de chaque nouveau tournoi, rappel une
+// heure avant ceux auxquels on est inscrit.
+type TournamentPreference = 'tournamentAnnouncements' | 'tournamentEmails';
+
+const TOURNAMENT_PREFERENCES: { key: TournamentPreference; label: string; hint: string }[] = [
+  {
+    key: 'tournamentAnnouncements',
+    label: 'M’annoncer par email chaque nouveau tournoi',
+    hint: 'Un email dès qu’un tournoi est publié, avec sa date et un lien pour s’inscrire.',
+  },
+  {
+    key: 'tournamentEmails',
+    label: 'Me rappeler mes tournois une heure avant',
+    hint: 'Seulement pour les tournois auxquels je suis inscrit.',
+  },
+];
+
 function TournamentEmailsSection() {
   const { token, user } = useAuthStore();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   if (!user || !token || user.tournamentEmails === undefined) return null;
 
-  const toggle = async (value: boolean) => {
+  const toggle = async (key: TournamentPreference, value: boolean) => {
     setSaving(true); setError('');
-    const { ok, data } = await usersApi.setPreferences({ tournamentEmails: value }, token);
+    const { ok, data } = await usersApi.setPreferences({ [key]: value }, token);
     setSaving(false);
     if (!ok) { setError(data.error ?? 'Enregistrement impossible.'); return; }
-    useAuthStore.setState({ user: { ...user, tournamentEmails: data.tournamentEmails } });
+    useAuthStore.setState(s => ({
+      user: s.user ? { ...s.user, tournamentEmails: data.tournamentEmails, tournamentAnnouncements: data.tournamentAnnouncements } : s.user,
+    }));
   };
 
   return (
     <div className="panel" style={{ marginBottom: 30, maxWidth: 460 }}>
-      <h3 style={{ fontFamily: 'var(--serif)', fontSize: 22, margin: '0 0 10px' }}>🏆 Tournois</h3>
-      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
-        <input type="checkbox" checked={user.tournamentEmails} disabled={saving}
-          onChange={e => toggle(e.target.checked)} style={{ marginTop: 4, width: 18, height: 18 }} />
-        <span>Recevoir un rappel par email une heure avant les tournois auxquels je suis inscrit.</span>
-      </label>
+      <h3 style={{ fontFamily: 'var(--serif)', fontSize: 22, margin: '0 0 12px' }}>🏆 Tournois</h3>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {TOURNAMENT_PREFERENCES.map(p => (
+          <label key={p.key} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', cursor: 'pointer' }}>
+            <input type="checkbox" checked={user[p.key] !== false} disabled={saving}
+              onChange={e => toggle(p.key, e.target.checked)}
+              style={{ marginTop: 3, width: 20, height: 20, flex: '0 0 auto' }} />
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <b>{p.label}</b>
+              <span style={{ fontSize: 'var(--fs-small)', color: 'var(--cream-2)' }}>{p.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="note" style={{ margin: '14px 0 0' }}>Chaque email contient un lien pour les désactiver.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
     </div>
   );

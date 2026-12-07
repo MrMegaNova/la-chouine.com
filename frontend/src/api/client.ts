@@ -82,6 +82,7 @@ export interface MeResponse {
   hasPassword?: boolean;       // faux pour un compte créé avec Google, Facebook ou Apple
   providers?: OAuthProvider[]; // fournisseurs rattachés au compte
   tournamentEmails?: boolean;  // rappels par email des tournois (#345)
+  tournamentAnnouncements?: boolean;  // annonce par email de chaque nouveau tournoi
 }
 
 // ─── Connexion avec Google, Facebook ou Apple ────────────────────────────────
@@ -159,8 +160,8 @@ export const invitationsApi = {
 };
 
 export const usersApi = {
-  setPreferences: (prefs: { tournamentEmails: boolean }, token: string) =>
-    apiCall<{ tournamentEmails: boolean; error?: string }>('PUT', '/users/me/preferences', prefs, token),
+  setPreferences: (prefs: { tournamentEmails?: boolean; tournamentAnnouncements?: boolean }, token: string) =>
+    apiCall<{ tournamentEmails: boolean; tournamentAnnouncements: boolean; error?: string }>('PUT', '/users/me/preferences', prefs, token),
 
   invitation: (token: string) =>
     apiCall<{ url: string; invitedCount: number }>('GET', '/users/me/invitation', undefined, token),

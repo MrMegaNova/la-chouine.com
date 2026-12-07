@@ -28,7 +28,8 @@ export default function Privacy() {
           internes sur l'activité du site (temps de jeu, fréquentation, retour des joueurs)
           que seul l'administrateur consulte. Si vous participez à un tournoi, votre pseudo et
           vos résultats apparaissent dans son classement public, et vous recevez un rappel par
-          email une heure avant le début (désactivable dans votre profil). Elles sont conservées tant que le
+          email une heure avant le début. Votre adresse email sert aussi à vous annoncer chaque
+          nouveau tournoi. Ces deux envois sont désactivables dans votre profil. Vos données sont conservées tant que le
           compte existe et sont effacées quand vous le supprimez depuis votre{' '}
           <Link to="/profil" style={LINK}>profil</Link>. Vos parties restent alors dans
           l'historique de vos adversaires sous le nom « Ancien joueur ».

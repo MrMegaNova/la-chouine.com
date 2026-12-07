@@ -252,7 +252,7 @@ export function RankedTable<R extends RankedRow>({ title, rows, labelOf = (l: st
           <tbody>
             {rows.map(r => (
               <tr key={r.label}>
-                <td style={{ width: '60%' }}>
+                <td style={{ width: '60%', maxWidth: 0 }}>
                   <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{labelOf(r.label)}</div>
                   <div aria-hidden style={{ height: 4, borderRadius: 2, marginTop: 3, background: SERIES[0], width: `${(r.visits / max) * 100}%` }} />
                 </td>

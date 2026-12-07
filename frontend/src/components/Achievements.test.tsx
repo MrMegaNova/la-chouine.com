@@ -9,12 +9,11 @@ const unlocked = [
 ];
 
 describe('<Achievements> (#279)', () => {
-  it('profil propre : le badge non vérifié reste obtenu et signalé', () => {
+  it('profil propre : le badge non vérifié compte comme obtenu, sans mention', () => {
     render(<Achievements unlocked={unlocked} />);
 
     expect(screen.getByText(/\(2\//)).toBeInTheDocument();
-    expect(screen.getByText('Gagnant').parentElement).toHaveTextContent('Non vérifié');
-    expect(screen.getByText('Chouine !').parentElement).not.toHaveTextContent('Non vérifié');
+    expect(screen.queryByText('Non vérifié')).not.toBeInTheDocument();
     expect(screen.getByText(/Les badges de victoires se gagnent en ligne/)).toBeInTheDocument();
   });
 

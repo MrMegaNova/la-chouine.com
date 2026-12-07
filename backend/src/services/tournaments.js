@@ -265,6 +265,48 @@ async function claimReminders(now = Date.now()) {
 }
 
 /**
+ * Réclame les tournois publiés pas encore annoncés et renvoie les destinataires :
+ * tous les joueurs à l'email vérifié qui n'ont pas désactivé les annonces. Un
+ * tournoi déjà commencé n'est plus annoncé.
+ */
+async function claimAnnouncements(now = Date.now()) {
+  const { rows } = await query(`
+    UPDATE tournaments SET announced_at = NOW()
+    WHERE status = 'scheduled' AND announced_at IS NULL
+      AND starts_at > to_timestamp($1 / 1000.0)
+    RETURNING id, title, variant, starts_at, duration_min`, [now]);
+  if (!rows.length) return [];
+  const to = await query(`
+    SELECT email, username FROM users
+    WHERE tournament_announcements AND email_verified AND email IS NOT NULL
+    ORDER BY created_at`);
+  return rows
+    .sort((a, b) => a.starts_at - b.starts_at)
+    .map(t => ({
+      tournament: { id: t.id, title: t.title, variant: t.variant, startsAt: t.starts_at, durationMin: t.duration_min },
+      recipients: to.rows,
+    }));
+}
+
+/** Envoie les annonces réclamées ; un échec d'envoi n'empêche pas les suivants. */
+async function deliverAnnouncements(batches, { send, log } = {}) {
+  const deliver = send || require('./email').sendTournamentAnnouncement;
+  let sent = 0;
+  for (const { tournament, recipients } of batches) {
+    for (const r of recipients) {
+      try { await deliver(r.email, r.username, tournament); sent += 1; }
+      catch (err) { if (log) log(err, tournament.id); }
+    }
+  }
+  return sent;
+}
+
+/** Réclame puis envoie les annonces dues. */
+async function sendAnnouncements({ send, log, now = Date.now() } = {}) {
+  return deliverAnnouncements(await claimAnnouncements(now), { send, log });
+}
+
+/**
  * Clôt les tournois finis : après la fin, dès qu'aucune partie du tournoi n'est
  * en cours (au plus tard une heure après). Badge au vainqueur, tournoi suivant
  * pour un hebdomadaire.
@@ -322,12 +364,22 @@ async function sendReminders({ send, log } = {}) {
 }
 
 /**
- * Tâche périodique du serveur temps réel : rappels, clôture des tournois finis.
- * Renvoie les tournois dont la file doit être fermée (clos, annulés, finis).
+ * Tâche périodique du serveur temps réel : rappels, clôture des tournois finis,
+ * annonces des nouveaux tournois (celui qu'une clôture d'hebdomadaire vient de
+ * programmer compris). Renvoie les tournois dont la file doit être fermée.
+ *
+ * Les annonces partent à tous les joueurs : leur envoi n'est pas attendu, pour
+ * ne pas retenir le verrou du sweep. L'annonce est réclamée avant, donc une
+ * seule instance l'envoie.
  */
-async function tick({ activeTournamentIds = new Set(), queuedTournamentIds = [], log } = {}) {
+async function tick({ activeTournamentIds = new Set(), queuedTournamentIds = [], log, sendAnnouncement } = {}) {
   await sendReminders({ log });
   const closed = await finalizeDue({ activeTournamentIds });
+  const announcements = await claimAnnouncements();
+  if (announcements.length) {
+    deliverAnnouncements(announcements, { send: sendAnnouncement, log })
+      .catch(err => { if (log) log(err, announcements[0].tournament.id); });
+  }
   const stale = [];
   for (const id of queuedTournamentIds) {
     if (!closed.includes(id) && !(await isRunning(id))) stale.push(id);
@@ -336,7 +388,7 @@ async function tick({ activeTournamentIds = new Set(), queuedTournamentIds = [],
 }
 
 module.exports = {
-  isRunning, sendReminders, tick,
+  isRunning, sendReminders, sendAnnouncements, claimAnnouncements, tick,
   POINTS, pointsFor, compareStanding, phaseOf, nextWeeklyStart, validateInput, endsAtOf,
   list, get, register, unregister, joinable, recordResult,
   create, update, cancel, adminList, claimReminders, finalizeDue,

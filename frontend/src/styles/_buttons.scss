@@ -53,19 +53,21 @@
 }
 
 // Groupe de boutons toggle (difficulté, target, etc.)
+// Grille à colonnes égales : chaque colonne fait au moins la largeur du plus
+// long libellé. En flex, un groupe dimensionné à son contenu (à côté d'un titre)
+// partageait sa largeur à parts égales et « Mondoubleau » débordait de son bouton.
 .btn-group {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(70px, 1fr);
   gap: 8px;
-  flex-wrap: wrap;
 
   button {
-    flex: 1;
     min-height: 44px;
     padding: 10px 8px;
     border-radius: 11px;
     border: 1px solid var(--line);
     font-weight: 700;
-    min-width: 70px;
     @include transition-fast;
 
     &.active {
