@@ -20,7 +20,7 @@ const router = express.Router();
 router.get('/me', requireAuth, async (req, res) => {
   try {
     const { rows } = await query(
-      `SELECT u.id, u.username, u.email, u.created_at, u.avatar, u.is_admin, u.tournament_emails,
+      `SELECT u.id, u.username, u.email, u.created_at, u.avatar, u.is_admin, u.tournament_emails, u.tournament_announcements,
               u.password_hash IS NOT NULL AS has_password,
               ARRAY(SELECT provider FROM user_identities i WHERE i.user_id = u.id ORDER BY provider) AS providers,
               u.rating_classic, u.rating_mondoubleau,
@@ -43,8 +43,10 @@ router.get('/me', requireAuth, async (req, res) => {
       // mot de passe défini ou non (sinon, « Mot de passe oublié » en crée un).
       hasPassword: u.has_password,
       providers: u.providers,
-      // Rappels par email avant un tournoi (#345).
+      // Emails des tournois (#345) : rappel avant un tournoi auquel on est
+      // inscrit, annonce de chaque nouveau tournoi.
       tournamentEmails: u.tournament_emails,
+      tournamentAnnouncements: u.tournament_announcements,
       stats: formatStats(u),
       ratings: {
         classic: Number(u.rating_classic),
@@ -59,14 +61,24 @@ router.get('/me', requireAuth, async (req, res) => {
 });
 
 // ─── PUT /api/users/me/preferences ────────────────────────────────────────────
-// Préférences du joueur : rappels par email des tournois (#345).
+// Préférences du joueur : emails des tournois (#345). Chaque champ est
+// facultatif ; ceux absents gardent leur valeur. Renvoie les deux valeurs.
+
+const PREFERENCES = { tournamentEmails: 'tournament_emails', tournamentAnnouncements: 'tournament_announcements' };
 
 router.put('/me/preferences', requireAuth, async (req, res) => {
-  const { tournamentEmails } = req.body || {};
-  if (typeof tournamentEmails !== 'boolean') return res.status(422).json({ error: 'Préférence invalide.' });
+  const body = req.body || {};
+  const keys = Object.keys(PREFERENCES).filter(k => body[k] !== undefined);
+  if (!keys.length || keys.some(k => typeof body[k] !== 'boolean')) {
+    return res.status(422).json({ error: 'Préférence invalide.' });
+  }
   try {
-    await query(`UPDATE users SET tournament_emails = $1 WHERE id = $2`, [tournamentEmails, req.user.id]);
-    res.json({ tournamentEmails });
+    const sets = keys.map((k, i) => `${PREFERENCES[k]} = $${i + 2}`).join(', ');
+    const { rows } = await query(
+      `UPDATE users SET ${sets} WHERE id = $1 RETURNING tournament_emails, tournament_announcements`,
+      [req.user.id, ...keys.map(k => body[k])]);
+    if (!rows.length) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    res.json({ tournamentEmails: rows[0].tournament_emails, tournamentAnnouncements: rows[0].tournament_announcements });
   } catch (err) {
     req.log.error({ err }, 'PUT /users/me/preferences');
     res.status(500).json({ error: 'Erreur interne.' });
