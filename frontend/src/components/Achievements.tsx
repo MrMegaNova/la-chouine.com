@@ -37,9 +37,9 @@ export function Achievements({ unlocked, publicView = false }: { unlocked: Achie
                 opacity: earned ? 1 : 0.7,
               }}
             >
-              <span style={{ fontSize: 26, filter: earned ? 'none' : 'grayscale(1)' }} aria-hidden="true">{a.icon}</span>
+              <span style={{ fontSize: 26, flexShrink: 0, filter: earned ? 'none' : 'grayscale(1)' }} aria-hidden="true">{a.icon}</span>
               <span style={{ minWidth: 0 }}>
-                <b style={{ display: 'block', lineHeight: 1.2 }}>{a.label}</b>
+                <b style={{ display: 'block', lineHeight: 1.2, overflowWrap: 'anywhere' }}>{a.label.replace(/-/g, '\u2011')}</b>
                 <span style={{ fontSize: 'var(--fs-small)', opacity: 0.85 }}>{a.description}</span>
                 {unverified && <span style={{ display: 'block', fontSize: 'var(--fs-small)', color: 'var(--gold-soft)' }}>Non vérifié</span>}
               </span>

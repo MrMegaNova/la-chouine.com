@@ -330,6 +330,9 @@
   margin-top: 16px;
   &--tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 24px; }
 }
+// Une carte de la grille ne s'élargit pas selon son contenu (sinon un tableau
+// au libellé long en sortait) ; le libellé, lui, se coupe avec « … ».
+.admin-grid > * { min-width: 0; }
 .admin-tile {
   border: 1px solid var(--line);
   border-radius: var(--r);
