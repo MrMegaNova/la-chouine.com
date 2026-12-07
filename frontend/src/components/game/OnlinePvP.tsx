@@ -7,7 +7,7 @@ import { playSound } from '@/sound/sounds';
 import { InviteFriend } from '@/components/InviteFriend';
 
 // Délai de recherche sans adversaire au-delà duquel on propose d'inviter quelqu'un (#354).
-export const INVITE_AFTER_S = 15;
+export const INVITE_AFTER_S = 9;
 
 // Pilote l'expérience PvP en ligne, rendue en overlay plein écran :
 //   - recherche d'adversaire (file d'attente) → écran d'attente,
