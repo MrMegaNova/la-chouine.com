@@ -298,7 +298,8 @@ test('annonce par email : chaque nouveau tournoi, une seule fois, à tous ceux q
   const send = async (to, username, tournament) => {
     if (to.endsWith(DOMAIN) && tournament.title.startsWith(TITLE)) sent.push({ to, id: tournament.id });
   };
-  await t.sendAnnouncements({ send });
+  // Quota large : la base partagée compte les joueurs des autres fichiers.
+  await t.sendAnnouncements({ send, perHour: 100_000 });
   const forUpcoming = sent.filter(s => s.id === upcoming).map(s => s.to);
   assert.ok(forUpcoming.includes(yes.email));
   assert.ok(forUpcoming.includes(remindersOff.email), 'annonces et rappels sont deux préférences distinctes');
@@ -307,8 +308,65 @@ test('annonce par email : chaque nouveau tournoi, une seule fois, à tous ceux q
   assert.ok(!sent.some(s => s.id === started || s.id === cancelled), 'ni commencé, ni annulé');
 
   sent.length = 0;
-  await t.sendAnnouncements({ send });
+  await t.sendAnnouncements({ send, perHour: 100_000 });
   assert.ok(!sent.some(s => s.id === upcoming), 'déjà annoncé');
+});
+
+/** Ne garde en file que les annonces destinées aux joueurs donnés. */
+async function keepOutboxFor(users) {
+  await pool.query(`DELETE FROM tournament_announcement_outbox WHERE NOT (user_id = ANY($1::uuid[]))`,
+    [users.map(u => u.id)]);
+}
+
+test('annonces étalées : au plus `perHour` sur une heure glissante, les autres attendent', async () => {
+  await pool.query(`DELETE FROM tournament_announcement_outbox`);
+  const users = [await createUser(), await createUser(), await createUser()];
+  await createTournament({ startInMin: 3 * 24 * 60, suffix: ' quota' });
+  await t.queueAnnouncements();
+  await keepOutboxFor(users);
+
+  const sent = [];
+  const send = async (to) => { sent.push(to); };
+  assert.equal(await t.sendAnnouncements({ send, perHour: 2 }), 2);
+  assert.equal(await t.sendAnnouncements({ send, perHour: 2 }), 0, 'quota de l’heure atteint');
+  assert.equal(await t.sendAnnouncements({ send, perHour: 2, now: Date.now() + 61 * MIN }), 1, 'une heure plus tard');
+  assert.deepEqual([...sent].sort(), users.map(u => u.email).sort(), 'chacun une fois');
+});
+
+test('annonces étalées : un envoi échoué repart un quart d’heure plus tard, trois tentatives au plus', async () => {
+  await pool.query(`DELETE FROM tournament_announcement_outbox`);
+  const u = await createUser();
+  await createTournament({ startInMin: 3 * 24 * 60, suffix: ' échec' });
+  await t.queueAnnouncements();
+  await keepOutboxFor([u]);
+
+  const fail = async () => { throw new Error('SMTP refusé'); };
+  const errors = [];
+  const log = (err) => errors.push(err.message);
+  let now = Date.now();
+  assert.equal(await t.sendAnnouncements({ send: fail, log, perHour: 100, now }), 0);
+  assert.equal(await t.sendAnnouncements({ send: fail, log, perHour: 100, now: now + 5 * MIN }), 0);
+  assert.equal(errors.length, 1, 'pas de nouvel essai avant un quart d’heure');
+  now += 16 * MIN;
+  await t.sendAnnouncements({ send: fail, log, perHour: 100, now });
+  now += 16 * MIN;
+  await t.sendAnnouncements({ send: fail, log, perHour: 100, now });
+  now += 16 * MIN;
+  await t.sendAnnouncements({ send: fail, log, perHour: 100, now });
+  assert.equal(errors.length, 3, 'abandon après trois tentatives');
+});
+
+test('annonces étalées : un joueur qui désactive les annonces sort de la file', async () => {
+  await pool.query(`DELETE FROM tournament_announcement_outbox`);
+  const [stays, leaves] = [await createUser(), await createUser()];
+  await createTournament({ startInMin: 3 * 24 * 60, suffix: ' désinscrit' });
+  await t.queueAnnouncements();
+  await keepOutboxFor([stays, leaves]);
+  await pool.query(`UPDATE users SET tournament_announcements = FALSE WHERE id = $1`, [leaves.id]);
+
+  const sent = [];
+  await t.sendAnnouncements({ send: async (to) => { sent.push(to); }, perHour: 100 });
+  assert.deepEqual(sent, [stays.email]);
 });
 
 test('clôture d’un hebdomadaire : l’édition suivante est annoncée', async () => {
@@ -319,7 +377,7 @@ test('clôture d’un hebdomadaire : l’édition suivante est annoncée', async
   const send = async (to, username, tournament) => {
     if (to === u.email && tournament.title === `${TITLE} hebdo annonce`) sent.push(tournament.id);
   };
-  await t.tick({ sendAnnouncement: send });
+  await t.tick({ sendAnnouncement: send, perHour: 100_000 });
   // L'envoi n'est pas attendu par la tâche : on lui laisse le temps de partir.
   for (let i = 0; i < 50 && !sent.length; i++) await new Promise(r => setTimeout(r, 20));
   const next = await pool.query(
@@ -331,7 +389,7 @@ test('clôture d’un hebdomadaire : l’édition suivante est annoncée', async
 test('tâche périodique : ferme la file des tournois qui ne sont plus en cours', async () => {
   const running = await createTournament({ startInMin: -10 });
   const cancelled = await createTournament({ startInMin: -10, status: 'cancelled' });
-  const toClose = await t.tick({ queuedTournamentIds: [running, cancelled], sendAnnouncement: async () => {} });
+  const toClose = await t.tick({ queuedTournamentIds: [running, cancelled], sendAnnouncement: async () => {}, perHour: 100_000 });
   assert.ok(toClose.includes(cancelled));
   assert.ok(!toClose.includes(running));
 });

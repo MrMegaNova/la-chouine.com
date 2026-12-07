@@ -62,6 +62,8 @@ services:
       SMTP_USER:      ${SMTP_USER}
       SMTP_PASS:      ${SMTP_PASS}
       SMTP_FROM:      ${SMTP_FROM}
+      # Annonces de tournoi envoyées au plus par heure (limite du serveur SMTP).
+      TOURNAMENT_ANNOUNCEMENTS_PER_HOUR: ${TOURNAMENT_ANNOUNCEMENTS_PER_HOUR:-25}
       FRONTEND_URL:   ${FRONTEND_URL}
       # Connexion avec Google, Facebook ou Apple : un fournisseur sans ses
       # variables n'est pas proposé.

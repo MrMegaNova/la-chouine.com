@@ -9,6 +9,7 @@
 // rappel par email sont réclamés par un UPDATE conditionnel : avec plusieurs
 // instances, une seule les traite.
 
+const config = require('../config');
 const { query } = require('../db');
 const { awardFact } = require('./achievements');
 
@@ -265,45 +266,102 @@ async function claimReminders(now = Date.now()) {
 }
 
 /**
- * Réclame les tournois publiés pas encore annoncés et renvoie les destinataires :
- * tous les joueurs à l'email vérifié qui n'ont pas désactivé les annonces. Un
- * tournoi déjà commencé n'est plus annoncé.
+ * Réclame les tournois publiés pas encore annoncés et met en file une annonce
+ * par destinataire : tous les joueurs à l'email vérifié qui n'ont pas désactivé
+ * les annonces. Un tournoi déjà commencé n'est plus annoncé. Une seule requête :
+ * la réclamation et la mise en file réussissent ou échouent ensemble.
+ * @returns {Promise<number>} annonces mises en file
  */
-async function claimAnnouncements(now = Date.now()) {
-  const { rows } = await query(`
-    UPDATE tournaments SET announced_at = NOW()
-    WHERE status = 'scheduled' AND announced_at IS NULL
-      AND starts_at > to_timestamp($1 / 1000.0)
-    RETURNING id, title, variant, starts_at, duration_min`, [now]);
-  if (!rows.length) return [];
-  const to = await query(`
-    SELECT email, username FROM users
-    WHERE tournament_announcements AND email_verified AND email IS NOT NULL
-    ORDER BY created_at`);
-  return rows
-    .sort((a, b) => a.starts_at - b.starts_at)
-    .map(t => ({
-      tournament: { id: t.id, title: t.title, variant: t.variant, startsAt: t.starts_at, durationMin: t.duration_min },
-      recipients: to.rows,
-    }));
+async function queueAnnouncements(now = Date.now()) {
+  const { rowCount } = await query(`
+    WITH claimed AS (
+      UPDATE tournaments SET announced_at = NOW()
+      WHERE status = 'scheduled' AND announced_at IS NULL
+        AND starts_at > to_timestamp($1 / 1000.0)
+      RETURNING id
+    )
+    INSERT INTO tournament_announcement_outbox (tournament_id, user_id, send_after)
+    SELECT c.id, u.id, to_timestamp($1 / 1000.0) FROM claimed c
+    CROSS JOIN users u
+    WHERE u.tournament_announcements AND u.email_verified AND u.email IS NOT NULL
+    ON CONFLICT DO NOTHING`, [now]);
+  return rowCount;
 }
 
-/** Envoie les annonces réclamées ; un échec d'envoi n'empêche pas les suivants. */
-async function deliverAnnouncements(batches, { send, log } = {}) {
+const HOUR_MS = 60 * 60 * 1000;
+const ANNOUNCEMENT_MAX_ATTEMPTS = 3;
+const ANNOUNCEMENT_RETRY_MS = 15 * 60 * 1000;
+
+/**
+ * Prend en charge les annonces à envoyer maintenant, sans dépasser `perHour`
+ * sur l'heure glissante, les plus anciennes d'abord. Écarte d'abord celles
+ * devenues inutiles : tournoi commencé ou annulé, joueur qui a désactivé les
+ * annonces ; et oublie les envois de plus d'un jour.
+ */
+async function claimAnnouncementBatch({ perHour, now = Date.now() }) {
+  await query(`
+    DELETE FROM tournament_announcement_outbox o
+    USING tournaments t, users u
+    WHERE o.tournament_id = t.id AND o.user_id = u.id AND o.sent_at IS NULL
+      AND (t.status <> 'scheduled' OR t.starts_at <= to_timestamp($1 / 1000.0)
+           OR NOT u.tournament_announcements OR NOT u.email_verified OR u.email IS NULL)`, [now]);
+  await query(`DELETE FROM tournament_announcement_outbox WHERE sent_at < to_timestamp($1 / 1000.0)`,
+    [now - 24 * HOUR_MS]);
+
+  const { rows: [{ sent }] } = await query(`
+    SELECT COUNT(*)::int AS sent FROM tournament_announcement_outbox
+    WHERE sent_at > to_timestamp($1 / 1000.0)`, [now - HOUR_MS]);
+  const budget = perHour - sent;
+  if (budget <= 0) return [];
+
+  const { rows } = await query(`
+    WITH picked AS (
+      SELECT tournament_id, user_id FROM tournament_announcement_outbox
+      WHERE sent_at IS NULL AND send_after <= to_timestamp($1 / 1000.0)
+      ORDER BY send_after, tournament_id, user_id
+      LIMIT $2
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE tournament_announcement_outbox o
+    SET sent_at = to_timestamp($1 / 1000.0), attempts = o.attempts + 1
+    FROM picked p, tournaments t, users u
+    WHERE o.tournament_id = p.tournament_id AND o.user_id = p.user_id
+      AND t.id = o.tournament_id AND u.id = o.user_id
+    RETURNING o.tournament_id, o.user_id, o.attempts, u.email, u.username,
+              t.title, t.variant, t.starts_at, t.duration_min`, [now, budget]);
+  return rows.sort((a, b) => a.starts_at - b.starts_at || a.email.localeCompare(b.email));
+}
+
+/**
+ * Envoie un lot d'annonces. Un échec rend l'annonce à la file un quart d'heure
+ * plus tard, jusqu'à trois tentatives.
+ */
+async function deliverAnnouncementBatch(rows, { send, log, now = Date.now() } = {}) {
   const deliver = send || require('./email').sendTournamentAnnouncement;
   let sent = 0;
-  for (const { tournament, recipients } of batches) {
-    for (const r of recipients) {
-      try { await deliver(r.email, r.username, tournament); sent += 1; }
-      catch (err) { if (log) log(err, tournament.id); }
+  for (const r of rows) {
+    const tournament = { id: r.tournament_id, title: r.title, variant: r.variant, startsAt: r.starts_at, durationMin: r.duration_min };
+    try {
+      await deliver(r.email, r.username, tournament);
+      sent += 1;
+    } catch (err) {
+      if (log) log(err, r.tournament_id);
+      if (r.attempts < ANNOUNCEMENT_MAX_ATTEMPTS) {
+        await query(`
+          UPDATE tournament_announcement_outbox
+          SET sent_at = NULL, send_after = to_timestamp($3 / 1000.0)
+          WHERE tournament_id = $1 AND user_id = $2`,
+        [r.tournament_id, r.user_id, now + ANNOUNCEMENT_RETRY_MS]).catch(err2 => { if (log) log(err2, r.tournament_id); });
+      }
     }
   }
   return sent;
 }
 
-/** Réclame puis envoie les annonces dues. */
-async function sendAnnouncements({ send, log, now = Date.now() } = {}) {
-  return deliverAnnouncements(await claimAnnouncements(now), { send, log });
+/** Met en file les nouveaux tournois, puis envoie ce que le quota permet. */
+async function sendAnnouncements({ send, log, perHour = config.tournaments.announcementsPerHour, now = Date.now() } = {}) {
+  await queueAnnouncements(now);
+  return deliverAnnouncementBatch(await claimAnnouncementBatch({ perHour, now }), { send, log, now });
 }
 
 /**
@@ -368,17 +426,19 @@ async function sendReminders({ send, log } = {}) {
  * annonces des nouveaux tournois (celui qu'une clôture d'hebdomadaire vient de
  * programmer compris). Renvoie les tournois dont la file doit être fermée.
  *
- * Les annonces partent à tous les joueurs : leur envoi n'est pas attendu, pour
- * ne pas retenir le verrou du sweep. L'annonce est réclamée avant, donc une
- * seule instance l'envoie.
+ * Les annonces partent au rythme du quota horaire. Leur envoi n'est pas
+ * attendu, pour ne pas retenir le verrou du sweep : chaque annonce est prise
+ * en charge avant, donc une seule instance l'envoie.
  */
-async function tick({ activeTournamentIds = new Set(), queuedTournamentIds = [], log, sendAnnouncement } = {}) {
+async function tick({ activeTournamentIds = new Set(), queuedTournamentIds = [], log, sendAnnouncement,
+  perHour = config.tournaments.announcementsPerHour } = {}) {
   await sendReminders({ log });
   const closed = await finalizeDue({ activeTournamentIds });
-  const announcements = await claimAnnouncements();
-  if (announcements.length) {
-    deliverAnnouncements(announcements, { send: sendAnnouncement, log })
-      .catch(err => { if (log) log(err, announcements[0].tournament.id); });
+  await queueAnnouncements();
+  const batch = await claimAnnouncementBatch({ perHour });
+  if (batch.length) {
+    deliverAnnouncementBatch(batch, { send: sendAnnouncement, log })
+      .catch(err => { if (log) log(err, batch[0].tournament_id); });
   }
   const stale = [];
   for (const id of queuedTournamentIds) {
@@ -388,7 +448,7 @@ async function tick({ activeTournamentIds = new Set(), queuedTournamentIds = [],
 }
 
 module.exports = {
-  isRunning, sendReminders, sendAnnouncements, claimAnnouncements, tick,
+  isRunning, sendReminders, sendAnnouncements, queueAnnouncements, tick,
   POINTS, pointsFor, compareStanding, phaseOf, nextWeeklyStart, validateInput, endsAtOf,
   list, get, register, unregister, joinable, recordResult,
   create, update, cancel, adminList, claimReminders, finalizeDue,

@@ -19,7 +19,7 @@ Jeu de cartes français (la Chouine) en ligne, jouable contre l'IA ou en PvP cla
   - `backend/src/redis/client.js` — client Redis injectable (`setClient` pour les tests).
   - `backend/migrations/NNN_*.sql` — migrations, appliquées par `node src/db/migrate.js` (lancé au démarrage du conteneur par `docker-entrypoint.sh`).
   - `backend/src/shutdown.js` — arrêt propre sur SIGTERM/SIGINT (#237).
-  - `backend/src/services/tournaments.js` — tournois « arène » (#345) : barème (`pointsFor`, seul endroit à modifier), classement, clôture, rappels et annonces par email (à tous les joueurs, désactivables dans le profil) réclamés par `UPDATE` conditionnel (une seule instance les traite), lancés par le sweep du serveur temps réel (`tournamentTick`, branché dans `server.js`). La file d'un tournoi vit dans `matchmakingStore` (`mm:z:t:{id}`).
+  - `backend/src/services/tournaments.js` — tournois « arène » (#345) : barème (`pointsFor`, seul endroit à modifier), classement, clôture, rappels et annonces par email (à tous les joueurs, désactivables dans le profil, étalées par une file en base : `TOURNAMENT_ANNOUNCEMENTS_PER_HOUR`, 25 par défaut) réclamés par `UPDATE` conditionnel (une seule instance les traite), lancés par le sweep du serveur temps réel (`tournamentTick`, branché dans `server.js`). La file d'un tournoi vit dans `matchmakingStore` (`mm:z:t:{id}`).
 
 ## ⚠️ Pièges à connaître
 
