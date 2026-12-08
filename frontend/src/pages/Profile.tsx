@@ -62,6 +62,8 @@ export default function Profile() {
 
       <TournamentEmailsSection />
 
+      <ChatSection />
+
       <h3 style={{ fontFamily: 'var(--serif)', fontSize: 24, marginBottom: 14 }}>Historique des parties</h3>
       {history.length === 0 ? (
         <div className="list-empty">Aucune partie jouée. <a href="/jouer" style={{ color: 'var(--gold-soft)' }}>Lancez-en une !</a></div>
@@ -367,6 +369,41 @@ const TOURNAMENT_PREFERENCES: { key: TournamentPreference; label: string; hint: 
     hint: 'Seulement pour les tournois auxquels je suis inscrit.',
   },
 ];
+
+// Chat en partie en ligne (#360) : activé par défaut. Désactivé, on n'envoie ni
+// ne reçoit plus de message ; l'adversaire en est prévenu s'il écrit.
+function ChatSection() {
+  const { token, user } = useAuthStore();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (!user || !token || user.chatEnabled === undefined) return null;
+
+  const toggle = async (value: boolean) => {
+    setSaving(true); setError('');
+    const { ok, data } = await usersApi.setPreferences({ chatEnabled: value }, token);
+    setSaving(false);
+    if (!ok) { setError(data.error ?? 'Enregistrement impossible.'); return; }
+    useAuthStore.setState(s => ({ user: s.user ? { ...s.user, chatEnabled: data.chatEnabled } : s.user }));
+  };
+
+  return (
+    <div className="panel" style={{ marginBottom: 30, maxWidth: 460 }}>
+      <h3 style={{ fontFamily: 'var(--serif)', fontSize: 22, margin: '0 0 12px' }}>💬 Chat en partie</h3>
+      <label style={{ display: 'flex', gap: 12, alignItems: 'flex-start', cursor: 'pointer' }}>
+        <input type="checkbox" checked={user.chatEnabled !== false} disabled={saving}
+          onChange={e => toggle(e.target.checked)}
+          style={{ marginTop: 3, width: 20, height: 20, flex: '0 0 auto' }} />
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <b>Discuter avec mes adversaires</b>
+          <span style={{ fontSize: 'var(--fs-small)', color: 'var(--cream-2)' }}>
+            Pendant une partie en ligne. Les messages sont filtrés et conservés 30 jours.
+          </span>
+        </span>
+      </label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </div>
+  );
+}
 
 function TournamentEmailsSection() {
   const { token, user } = useAuthStore();

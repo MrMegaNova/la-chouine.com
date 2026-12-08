@@ -75,4 +75,4 @@ function isUsernameAllowed(username) {
   return true;
 }
 
-module.exports = { isUsernameAllowed, normalize };
+module.exports = { isUsernameAllowed, normalize, BANNED_SUBSTRING, BANNED_EXACT };

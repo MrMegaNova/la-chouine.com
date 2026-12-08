@@ -20,6 +20,7 @@ Jeu de cartes français (la Chouine) en ligne, jouable contre l'IA ou en PvP cla
   - `backend/migrations/NNN_*.sql` — migrations, appliquées par `node src/db/migrate.js` (lancé au démarrage du conteneur par `docker-entrypoint.sh`).
   - `backend/src/shutdown.js` — arrêt propre sur SIGTERM/SIGINT (#237).
   - `backend/src/services/tournaments.js` — tournois « arène » (#345) : barème (`pointsFor`, seul endroit à modifier), classement, clôture, rappels et annonces par email (à tous les joueurs, désactivables dans le profil, étalées par une file en base : `TOURNAMENT_ANNOUNCEMENTS_PER_HOUR`, 25 par défaut) réclamés par `UPDATE` conditionnel (une seule instance les traite), lancés par le sweep du serveur temps réel (`tournamentTick`, branché dans `server.js`). La file d'un tournoi vit dans `matchmakingStore` (`mm:z:t:{id}`).
+  - Chat en partie (#360) : message WS `chat` traité par `wsServer` (`handleChat`). Filtre **côté serveur** dans `services/chatFilter.js` (module pur, listes amendables par PR, réutilise celles de `usernameFilter`) ; anti-flood et interlocuteur dans `realtime/chatStore.js` (Redis) ; persistance dans `services/chat.js` (table `chat_messages`, messages refusés gardés pour l'admin, purge horaire après 30 jours). Ses tests WS vivent dans `wsMatchmaking.test.js` (pas d'index Redis libre).
 
 ## ⚠️ Pièges à connaître
 

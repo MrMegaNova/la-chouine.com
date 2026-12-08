@@ -139,3 +139,108 @@ test('tournoi WS : file du tournoi, partie classée liée au tournoi, fermeture 
   const closed = p3.msgs.filter(m => m.t === 'queue' && m.status === 'closed').pop();
   assert.deepEqual([closed?.reason, closed?.tournamentId], ['tournament-over', 'T-ok']);
 });
+
+// ─── Chat en partie (#360) ────────────────────────────────────────────────────
+// Ici plutôt que dans un fichier à part : les 15 index Redis de test sont pris.
+
+/** Persistance du chat en mémoire, à la place de la base. */
+function memoryChat({ disabled = [], muted = {} } = {}) {
+  const rows = [];
+  return {
+    rows,
+    prefs: async (s, r) => ({ senderEnabled: !disabled.includes(s), recipientEnabled: !disabled.includes(r), mutedUntil: muted[s] ?? null }),
+    record: async (m) => { rows.push(m); return { id: String(rows.length), at: Date.now() }; },
+    history: async (sessionId, userId) => rows
+      .filter(m => m.sessionId === sessionId && !m.refused)
+      .map((m, i) => ({ id: String(i + 1), mine: m.senderId === userId, text: m.body, at: 0 })),
+  };
+}
+
+async function chatPair(t, chat, ids = ['c1', 'c2', 'c3']) {
+  const redis = useMockRedis(6); await flush(redis); await bus.stop();
+  const server = http.createServer();
+  const handle = await attachWebSocketServer(server, {
+    tickMs: 15, getRating: () => Promise.resolve(1500), onMatchComplete: () => {}, chat,
+  });
+  await new Promise(r => server.listen(0, r));
+  const port = server.address().port;
+  t.after(async () => { handle.stop(); server.close(); await closeRedis(); });
+  const open = (id, name) => {
+    const ws = new WebSocket(`ws://localhost:${port}/ws?token=${signToken({ id, username: name })}`);
+    const msgs = [];
+    ws.on('message', d => msgs.push(JSON.parse(d.toString())));
+    t.after(() => ws.close());
+    return { ws, msgs, say: (text) => ws.send(JSON.stringify({ t: 'chat', text })) };
+  };
+  const a = open(ids[0], 'Alice'), b = open(ids[1], 'Bob'), c = open(ids[2], 'Carl');
+  await Promise.all([once(a.ws, 'open'), once(b.ws, 'open'), once(c.ws, 'open')]);
+  a.ws.send(JSON.stringify({ t: 'queue', action: 'join', variant: 'classic' }));
+  b.ws.send(JSON.stringify({ t: 'queue', action: 'join', variant: 'classic' }));
+  await delay(120);
+  assert.ok(a.msgs.some(m => m.t === 'matchFound'));
+  return { a, b, c, port, open };
+}
+
+test('chat WS : les deux joueurs échangent, un tiers ne reçoit rien (#360)', async (t) => {
+  const chat = memoryChat();
+  const { a, b, c } = await chatPair(t, chat);
+
+  a.say('  Bonne   partie !  ');
+  await delay(60);
+  const got = b.msgs.find(m => m.t === 'chat');
+  assert.deepEqual({ text: got.text, mine: got.mine }, { text: 'Bonne partie !', mine: false });
+  assert.ok(a.msgs.some(m => m.t === 'chat' && m.mine === true), 'écho à l’expéditeur');
+  assert.ok(!c.msgs.some(m => m.t === 'chat'), 'un joueur hors de la partie ne reçoit rien');
+  c.say('coucou');
+  await delay(40);
+  assert.equal(c.msgs.find(m => m.t === 'chatRefused').reason, 'nogame');
+  assert.equal(chat.rows.length, 1);
+});
+
+test('chat WS : insulte refusée et gardée, anti-flood, répétition (#360)', async (t) => {
+  const chat = memoryChat();
+  const { a, b } = await chatPair(t, chat);
+
+  a.say('t es un c 0 n n a r d');
+  await delay(40);
+  assert.equal(a.msgs.find(m => m.t === 'chatRefused').reason, 'insult');
+  assert.ok(!b.msgs.some(m => m.t === 'chat'), 'jamais transmis');
+  assert.equal(chat.rows[0].refused, 'insult', 'gardé pour l’administrateur');
+
+  await delay(1050);
+  a.say('Bien joué');
+  a.say('Merci');
+  await delay(40);
+  assert.equal(b.msgs.filter(m => m.t === 'chat').length, 1);
+  assert.ok(a.msgs.some(m => m.t === 'chatRefused' && m.reason === 'flood'));
+
+  await delay(1050);
+  a.say('Bien joué');
+  await delay(40);
+  assert.ok(a.msgs.some(m => m.t === 'chatRefused' && m.reason === 'repeat'));
+});
+
+test('chat WS : chat désactivé chez l’un ou l’autre, chat suspendu (#360)', async (t) => {
+  const chat = memoryChat({ disabled: ['c2'], muted: { c1: Date.now() + 60_000 } });
+  const { a, b } = await chatPair(t, chat);
+  a.say('Bonjour');
+  b.say('Salut');
+  await delay(40);
+  assert.equal(a.msgs.find(m => m.t === 'chatRefused').reason, 'muted');
+  assert.equal(b.msgs.find(m => m.t === 'chatRefused').reason, 'disabled');
+  assert.equal(chat.rows.length, 0);
+});
+
+test('chat WS : historique renvoyé à la reconnexion (#360)', async (t) => {
+  const chat = memoryChat();
+  const { a, b, open } = await chatPair(t, chat);
+  a.say('Bonne partie');
+  await delay(40);
+  b.ws.close();
+  await delay(40);
+  const again = open('c2', 'Bob');
+  await once(again.ws, 'open');
+  await delay(80);
+  const hist = again.msgs.find(m => m.t === 'chatHistory');
+  assert.deepEqual(hist.messages.map(m => [m.text, m.mine]), [['Bonne partie', false]]);
+});

@@ -161,3 +161,37 @@ describe('onlineStore : tournoi (#345)', () => {
     expect(useOnlineStore.getState().error).toMatch(/tournoi est terminé/);
   });
 });
+
+describe('onlineStore : chat en partie (#360)', () => {
+  const push = (ws: FakeWebSocket, msg: object) => ws.onmessage?.({ data: JSON.stringify(msg) });
+
+  it('reçoit, compte les non-lus panneau fermé, ignore les doublons, envoie le texte', async () => {
+    const ws = await openSocket();
+    push(ws, { t: 'matchFound', opponent: 'Bob' });
+    push(ws, { t: 'chat', id: '1', mine: false, text: 'Bonne partie !', at: 1 });
+    push(ws, { t: 'chat', id: '1', mine: false, text: 'Bonne partie !', at: 1 });
+    expect(useOnlineStore.getState().chat).toHaveLength(1);
+    expect(useOnlineStore.getState().chatUnread).toBe(1);
+
+    useOnlineStore.getState().setChatOpen(true);
+    expect(useOnlineStore.getState().chatUnread).toBe(0);
+    push(ws, { t: 'chat', id: '2', mine: false, text: 'Merci', at: 2 });
+    expect(useOnlineStore.getState().chatUnread).toBe(0);
+
+    useOnlineStore.getState().sendChat('  Bien joué  ');
+    expect(ws.send).toHaveBeenLastCalledWith(JSON.stringify({ t: 'chat', text: 'Bien joué' }));
+  });
+
+  it('refus du serveur affiché ; historique repris ; vidé à la partie suivante', async () => {
+    const ws = await openSocket();
+    push(ws, { t: 'matchFound', opponent: 'Bob' });
+    push(ws, { t: 'chatRefused', reason: 'insult', error: 'Message refusé : il contient un terme interdit.' });
+    expect(useOnlineStore.getState().chatNotice).toMatch(/terme interdit/);
+
+    push(ws, { t: 'chatHistory', messages: [{ id: '5', mine: true, text: 'Salut', at: 1 }] });
+    expect(useOnlineStore.getState().chat.map(m => m.text)).toEqual(['Salut']);
+
+    push(ws, { t: 'matchFound', opponent: 'Carl' });
+    expect(useOnlineStore.getState()).toMatchObject({ chat: [], chatUnread: 0, chatNotice: null, chatOpen: false });
+  });
+});

@@ -83,6 +83,7 @@ export interface MeResponse {
   providers?: OAuthProvider[]; // fournisseurs rattachés au compte
   tournamentEmails?: boolean;  // rappels par email des tournois (#345)
   tournamentAnnouncements?: boolean;  // annonce par email de chaque nouveau tournoi
+  chatEnabled?: boolean;       // chat en partie en ligne (#360)
 }
 
 // ─── Connexion avec Google, Facebook ou Apple ────────────────────────────────
@@ -160,8 +161,8 @@ export const invitationsApi = {
 };
 
 export const usersApi = {
-  setPreferences: (prefs: { tournamentEmails?: boolean; tournamentAnnouncements?: boolean }, token: string) =>
-    apiCall<{ tournamentEmails: boolean; tournamentAnnouncements: boolean; error?: string }>('PUT', '/users/me/preferences', prefs, token),
+  setPreferences: (prefs: { tournamentEmails?: boolean; tournamentAnnouncements?: boolean; chatEnabled?: boolean }, token: string) =>
+    apiCall<{ tournamentEmails: boolean; tournamentAnnouncements: boolean; chatEnabled: boolean; error?: string }>('PUT', '/users/me/preferences', prefs, token),
 
   invitation: (token: string) =>
     apiCall<{ url: string; invitedCount: number }>('GET', '/users/me/invitation', undefined, token),

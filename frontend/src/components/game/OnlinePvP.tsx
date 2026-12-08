@@ -78,6 +78,15 @@ export function OnlinePvP() {
       home: goHome,
       rematchLabel,
     },
+    chat: {
+      messages: o.chat,
+      unread: o.chatUnread,
+      notice: o.chatNotice,
+      opponent: o.opponent,
+      open: o.chatOpen,
+      setOpen: o.setChatOpen,
+      send: o.sendChat,
+    },
   };
 
   return (

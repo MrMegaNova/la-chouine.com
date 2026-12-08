@@ -34,6 +34,8 @@ const presenceStore = require('./presenceStore');
 const bus = require('./bus');
 const notifier = require('./notifier');
 const accountRemoval = require('./accountRemoval');
+const chatStore = require('./chatStore');
+const { checkMessage } = require('../services/chatFilter');
 const turnClock = require('../game/turnClock');
 const { getClient } = require('../redis/client');
 const { logger } = require('../logger');
@@ -41,6 +43,29 @@ const { logger } = require('../logger');
 function send(ws, obj) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
 }
+
+// Chat en partie (#360) : persistance par défaut, chargée à l'usage (les tests
+// du serveur temps réel injectent la leur, sans base).
+const defaultChat = {
+  prefs: (...a) => require('../services/chat').prefs(...a),
+  record: (...a) => require('../services/chat').record(...a),
+  history: (...a) => require('../services/chat').history(...a),
+};
+
+// Raisons d'un refus de message, montrées à l'expéditeur.
+const CHAT_REFUSALS = {
+  nogame: 'Aucune partie en cours.',
+  empty: 'Message vide.',
+  long: 'Message trop long : 200 caractères au plus.',
+  flood: 'Un message par seconde au plus.',
+  repeat: 'Vous venez d’envoyer ce message.',
+  disabled: 'Vous avez désactivé le chat dans votre profil.',
+  peerDisabled: 'Votre adversaire a désactivé le chat.',
+  muted: 'Votre chat est suspendu par l’administrateur.',
+  insult: 'Message refusé : il contient un terme interdit.',
+  link: 'Message refusé : les liens sont interdits.',
+  contact: 'Message refusé : pas d’adresse email ni de numéro de téléphone.',
+};
 
 // Persistance classée par défaut (production) : enregistre le match et met à
 // jour l'Elo. Injectable dans les tests pour éviter la DB.
@@ -124,6 +149,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
   const getRating = opts.getRating || defaultGetRating;
   const areFriends = opts.areFriends || defaultAreFriends;
   const tournamentJoin = opts.tournamentJoin || defaultTournamentJoin;
+  // Chat en partie (#360) : persistance et préférences, injectables (tests sans base).
+  const chat = opts.chat || defaultChat;
   // Tâches des tournois (#345), sous le verrou du sweep : rappels, clôture.
   // Reçoit les tournois ayant une partie en cours ou une file ouverte, renvoie
   // ceux dont la file doit être fermée. Désactivé si non fourni (server.js le
@@ -293,6 +320,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       catch (err) { logger.error({ err, sessionId: session.id }, 'ws: onMatchComplete a échoué'); }
     }
     await sessionStore.endSession(session.id);
+    await chatStore.endSession(session.id, session.players.map(p => p.userId))
+      .catch(err => logger.error({ err, sessionId: session.id }, 'chat : fermeture échouée'));
     schedulePresence();
     return { recording };
   }
@@ -350,6 +379,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       players: [{ userId: a.userId, name: a.name }, { userId: b.userId, name: b.name }],
       variant, target: 3, rated, clockOptions, tournamentId,
     });
+    await chatStore.openSession(session.id, a.userId, b.userId); // chat en partie (#360)
     syncClock(session, -1); // démarre l'horloge du premier coup (#141)
     syncCutDeadline(session); // arme l'échéance de la coupe (#201)
     await sessionStore.save(session);
@@ -646,6 +676,42 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     if (result.session.finished) await finishSession(result.session);
   }
 
+  // ── Chat en partie (#360) ──
+  // Le filtre et l'anti-flood tournent ici, jamais chez le client. Un message
+  // refusé pour son contenu est gardé (refused) pour l'administrateur, sans être
+  // transmis ; l'expéditeur en est prévenu.
+  async function handleChat(ws, user, msg) {
+    const refuse = (reason) => send(ws, { t: 'chatRefused', reason, error: CHAT_REFUSALS[reason] });
+    const peer = await chatStore.peerOf(user.id);
+    if (!peer) return refuse('nogame');
+    const check = checkMessage(msg.text);
+    if (check.reason === 'empty' || check.reason === 'long') return refuse(check.reason);
+    const pace = await chatStore.allow(user.id, check.text);
+    if (pace !== 'ok') return refuse(pace);
+    const prefs = await chat.prefs(user.id, peer.peerId);
+    if (!prefs.senderEnabled) return refuse('disabled');
+    if (prefs.mutedUntil) {
+      return send(ws, { t: 'chatRefused', reason: 'muted', mutedUntil: prefs.mutedUntil, error: CHAT_REFUSALS.muted });
+    }
+    const base = { sessionId: peer.sessionId, senderId: user.id, recipientId: peer.peerId, body: check.text };
+    if (!check.ok) {
+      await chat.record({ ...base, refused: check.reason });
+      return refuse(check.reason);
+    }
+    if (!prefs.recipientEnabled) return refuse('peerDisabled');
+    const { id, at } = await chat.record(base);
+    const out = { t: 'chat', id, text: check.text, at };
+    notify(peer.peerId, { ...out, mine: false });
+    notify(user.id, { ...out, mine: true });
+  }
+
+  // Reprise : messages déjà échangés pendant la partie.
+  async function sendChatHistory(ws, userId) {
+    const peer = await chatStore.peerOf(userId);
+    if (!peer) return;
+    send(ws, { t: 'chatHistory', messages: await chat.history(peer.sessionId, userId) });
+  }
+
   // Traite un message d'un client authentifié. Ne rejette jamais.
   function routeMessage(ws, user, raw) {
     let msg;
@@ -661,6 +727,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
         return send(ws, { t: 'state', state: s.snapshotFor(user.id) });
       }
       if (msg.t === 'action') return handleAction(ws, user, msg.action);
+      if (msg.t === 'chat') return handleChat(ws, user, msg);
       send(ws, { t: 'error', error: 'Message inconnu.' });
     })();
     return route.catch(err => logger.error({ err }, 'ws: traitement message échoué'));
@@ -753,6 +820,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       if (sid) {
         const s = await sessionStore.getSession(sid);
         if (s) send(ws, { t: 'state', state: s.snapshotFor(user.id) });
+        await sendChatHistory(ws, user.id)
+          .catch(err => logger.error({ err }, 'chat : historique indisponible'));
       }
       schedulePresence();
 

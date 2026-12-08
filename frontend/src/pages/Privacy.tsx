@@ -35,6 +35,17 @@ export default function Privacy() {
           l'historique de vos adversaires sous le nom « Ancien joueur ».
         </p>
 
+        <h2 style={H}>Chat en partie</h2>
+        <p style={P}>
+          Pendant une partie en ligne, vous pouvez écrire à votre adversaire. Vos messages
+          sont filtrés automatiquement : un message contenant une insulte, un lien, une adresse
+          email ou un numéro de téléphone n'est pas transmis. Les messages, transmis ou non, sont
+          enregistrés avec leur date, leur auteur et leur destinataire, pour que l'administrateur
+          puisse vérifier un comportement abusif. Ils sont <b>conservés 30 jours</b> puis
+          effacés automatiquement, et supprimés avec votre compte. Vous pouvez désactiver le
+          chat dans votre <Link to="/profil" style={LINK}>profil</Link>.
+        </p>
+
         <h2 style={H}>Connexion avec Google, Facebook ou Apple</h2>
         <p style={P}>
           Si vous choisissez ce mode de connexion, le service choisi nous transmet votre
