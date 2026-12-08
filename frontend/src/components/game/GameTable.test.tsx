@@ -209,3 +209,39 @@ describe('<GameTable> — règles', () => {
     expect(ctrl.quitGame).not.toHaveBeenCalled();
   });
 });
+
+describe('<GameTable> — chat (#360)', () => {
+  function withChat(over: Partial<NonNullable<GameController['chat']>> = {}) {
+    const ctrl = makeController(makeGame({ mode: 'online', names: ['Moi', 'Bob'] }));
+    ctrl.chat = {
+      messages: [], unread: 2, notice: null, opponent: 'Bob', open: false,
+      setOpen: vi.fn(), send: vi.fn(), ...over,
+    };
+    return ctrl;
+  }
+
+  it('pas de bouton « Chat » hors ligne', () => {
+    render(<GameTable controller={makeController(makeGame())} />);
+    expect(screen.queryByRole('button', { name: /Chat/ })).not.toBeInTheDocument();
+  });
+
+  it('bouton avec pastille des non-lus ; ouvrir le chat ferme les règles', async () => {
+    const user = userEvent.setup();
+    const ctrl = withChat();
+    render(<GameTable controller={ctrl} />);
+    const btn = screen.getByRole('button', { name: /Chat.*2 nouveaux messages/ });
+    await user.click(screen.getByRole('button', { name: /Règles/ }));
+    expect(ctrl.chat!.setOpen).toHaveBeenCalledWith(false);
+    await user.click(btn);
+    expect(ctrl.chat!.setOpen).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText('Aide-mémoire')).not.toBeInTheDocument();
+  });
+
+  it('panneau ouvert : la saisie part au contrôleur', async () => {
+    const user = userEvent.setup();
+    const ctrl = withChat({ open: true, unread: 0 });
+    render(<GameTable controller={ctrl} />);
+    await user.type(screen.getByLabelText('Votre message'), 'Salut{Enter}');
+    expect(ctrl.chat!.send).toHaveBeenCalledWith('Salut');
+  });
+});

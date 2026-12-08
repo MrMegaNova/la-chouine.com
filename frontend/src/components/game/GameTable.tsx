@@ -10,6 +10,8 @@ import { HandResult } from './HandResult';
 import { TurnTimer } from './TurnTimer';
 import { DealerCut } from './DealerCut';
 import { RulesPanel } from './RulesPanel';
+import { ChatPanel } from './ChatPanel';
+import type { ChatMessage } from '@/store/onlineStore';
 import type { Card, Combo, GameState, HandResult as HandResultType } from '@/game/types';
 import styles from './GameTable.module.scss';
 
@@ -36,6 +38,16 @@ export interface GameController {
     // Libellé du bouton de revanche : « Partie suivante » en tournoi (#345).
     rematchLabel?: string;
   };
+  // Chat avec l'adversaire (#360), en ligne seulement.
+  chat?: {
+    messages: ChatMessage[];
+    unread: number;
+    notice: string | null;
+    opponent: string | null;
+    open: boolean;
+    setOpen: (open: boolean) => void;
+    send: (text: string) => void;
+  };
 }
 
 function initials(name: string): string {
@@ -57,6 +69,19 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
   // Aide-mémoire des règles, consultable pendant la partie.
   const [rulesOpen, setRulesOpen] = useState(false);
   const closeRules = useCallback(() => setRulesOpen(false), []);
+  // Chat (#360) : un seul panneau latéral à la fois, règles ou chat.
+  const chat = ctrl.chat;
+  const chatOpen = !!chat?.open;
+  const setChatOpen = chat?.setOpen;
+  const closeChat = useCallback(() => setChatOpen?.(false), [setChatOpen]);
+  const toggleRules = () => {
+    if (!rulesOpen) setChatOpen?.(false);
+    setRulesOpen(o => !o);
+  };
+  const toggleChat = () => {
+    if (!chatOpen) setRulesOpen(false);
+    setChatOpen?.(!chatOpen);
+  };
   // Annonce en attente (#77) : sélectionnée, elle se valide en jouant une
   // carte qui la compose (la règle : annoncer = jouer en même temps).
   const [pendingAnnounce, setPendingAnnounce] = useState<Combo | null>(null);
@@ -163,10 +188,27 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
           className={`btn btn--ghost btn--sm ${rulesOpen ? styles.rulesOn : ''}`}
           aria-expanded={rulesOpen}
           aria-controls="rules-panel"
-          onClick={() => setRulesOpen(o => !o)}
+          onClick={toggleRules}
         >
           <span aria-hidden="true">📖</span> Règles
         </button>
+        {chat && (
+          <button
+            type="button"
+            className={`btn btn--ghost btn--sm ${styles.chatBtn} ${chatOpen ? styles.rulesOn : ''}`}
+            aria-expanded={chatOpen}
+            aria-controls="chat-panel"
+            onClick={toggleChat}
+          >
+            <span aria-hidden="true">💬</span> Chat
+            {chat.unread > 0 && !chatOpen && (<>
+              <span className={styles.unread} aria-hidden="true">{chat.unread > 9 ? '9+' : chat.unread}</span>
+              {' '}<span className={styles.srOnly}>
+                {chat.unread} {chat.unread > 1 ? 'nouveaux messages' : 'nouveau message'}
+              </span>
+            </>)}
+          </button>
+        )}
         <div className={styles.scoreRow}>
           {game.names.map((name, i) => {
             // L'encart (nom + score) ouvre le profil dans un NOUVEL onglet (#85) :
@@ -372,6 +414,15 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
           target={game.target}
           online={!!ctrl.online}
           onClose={closeRules}
+        />
+      )}
+      {chat && chatOpen && (
+        <ChatPanel
+          messages={chat.messages}
+          notice={chat.notice}
+          opponent={chat.opponent}
+          onSend={chat.send}
+          onClose={closeChat}
         />
       )}
       </div>

@@ -71,6 +71,14 @@ interface ServerSnapshot {
   players: SnapshotPlayer[];
 }
 
+// Chat en partie (#360) : messages filtrés et transmis par le serveur.
+export interface ChatMessage {
+  id: string;
+  mine: boolean;
+  text: string;
+  at: number;
+}
+
 export interface ForfeitInfo {
   by: number;                      // siège de l'abandonnant
   reason: 'abandon' | 'timeout';
@@ -137,6 +145,11 @@ interface OnlineState {
   // qui reprend la file du tournoi. `tournamentOver` : la file a été fermée.
   tournamentId: string | null;
   tournamentOver: boolean;
+  // Chat en partie (#360)
+  chat: ChatMessage[];
+  chatUnread: number;              // messages adverses reçus panneau fermé
+  chatOpen: boolean;
+  chatNotice: string | null;       // dernier refus du serveur (filtre, anti-flood…)
 
   connectPresence: (token: string) => void;
   disconnectPresence: () => void;
@@ -156,6 +169,8 @@ interface OnlineState {
   rematch: (token: string) => void;
   forfeitGame: () => void;
   leave: () => void;
+  sendChat: (text: string) => void;
+  setChatOpen: (open: boolean) => void;
 }
 
 let ws: WebSocket | null = null;
@@ -243,6 +258,11 @@ function mapSnapshot(s: ServerSnapshot): GameState {
     },
   };
 }
+
+// Chat en partie (#360)
+export const CHAT_MAX = 200;
+const CHAT_KEEP = 100;
+const NO_CHAT = { chat: [] as ChatMessage[], chatUnread: 0, chatOpen: false, chatNotice: null };
 
 function send(obj: unknown) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
@@ -357,6 +377,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
           tournamentId: (msg.tournamentId as string) ?? null,
           incomingChallenge: null,
           outgoingChallenge: null,
+          ...NO_CHAT,
         });
         break;
       case 'challenge': {
@@ -432,6 +453,27 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
             set({ incomingChallenge: null });
           }
         }
+        break;
+      case 'chat': {
+        const m: ChatMessage = {
+          id: String(msg.id), mine: msg.mine === true, text: String(msg.text ?? ''), at: Number(msg.at) || Date.now(),
+        };
+        if (get().chat.some(c => c.id === m.id)) break;
+        set(st => ({
+          chat: [...st.chat, m].slice(-CHAT_KEEP),
+          chatUnread: !m.mine && !st.chatOpen ? st.chatUnread + 1 : st.chatUnread,
+          chatNotice: m.mine ? null : st.chatNotice,
+        }));
+        break;
+      }
+      case 'chatHistory': {
+        // Reprise après reconnexion : l'historique du serveur fait foi.
+        const list = Array.isArray(msg.messages) ? (msg.messages as ChatMessage[]) : [];
+        set({ chat: list.slice(-CHAT_KEEP) });
+        break;
+      }
+      case 'chatRefused':
+        set({ chatNotice: (msg.error as string) ?? 'Message refusé.' });
         break;
       case 'opponentDisconnected':
         set({ opponentDisconnected: true, opponentDeadline: (msg.deadline as number) ?? null });
@@ -541,6 +583,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
     variant: 'classic',
     tournamentId: null,
     tournamentOver: false,
+    ...NO_CHAT,
     opponent: null,
     searchStartedAt: null,
     error: null,
@@ -610,7 +653,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         status: 'idle', game: null, pendingResult: null, opponent: null,
         searchStartedAt: null, error: null, gameRated: null, clock: null, cutDeadline: null,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
-        presence: null, incomingChallenge: null, outgoingChallenge: null, tournamentId: null, tournamentOver: false,
+        presence: null, incomingChallenge: null, outgoingChallenge: null, tournamentId: null, tournamentOver: false, ...NO_CHAT,
       });
     },
 
@@ -673,6 +716,15 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
     // renverra l'état final ; l'appelant décide ensuite de quitter ou non.
     forfeitGame: () => send({ t: 'action', action: { type: 'forfeit' } }),
 
+    // Chat (#360) : le serveur filtre, puis renvoie le message aux deux joueurs.
+    sendChat: (text) => {
+      const t = text.trim();
+      if (!t) return;
+      set({ chatNotice: null });
+      send({ t: 'chat', text: t.slice(0, CHAT_MAX) });
+    },
+    setChatOpen: (open) => set(open ? { chatOpen: true, chatUnread: 0 } : { chatOpen: false }),
+
     leave: () => {
       send({ t: 'queue', action: 'leave' });
       clearTrickHold();
@@ -682,7 +734,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         status: 'idle', game: null, pendingResult: null, opponent: null,
         searchStartedAt: null, error: null, gameRated: null, clock: null, cutDeadline: null,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
-        tournamentId: null, tournamentOver: false,
+        tournamentId: null, tournamentOver: false, ...NO_CHAT,
       });
       // Le socket reste ouvert (présence) ; s'il était tombé, on le relance.
       if (lastToken) ensureSocket(lastToken, () => {});

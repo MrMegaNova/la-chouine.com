@@ -284,6 +284,9 @@ async function queueAnnouncements(now = Date.now()) {
     SELECT c.id, u.id, to_timestamp($1 / 1000.0) FROM claimed c
     CROSS JOIN users u
     WHERE u.tournament_announcements AND u.email_verified AND u.email IS NOT NULL
+    -- Un compte supprimé pendant la requête est attendu puis écarté, au lieu de
+    -- violer la clé étrangère de la file.
+    FOR KEY SHARE OF u
     ON CONFLICT DO NOTHING`, [now]);
   return rowCount;
 }

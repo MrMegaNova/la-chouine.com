@@ -65,6 +65,32 @@
   color: var(--gold-soft) !important;
 }
 
+// Chat (#360) : pastille des messages non lus sur le bouton.
+.chatBtn { position: relative; }
+.unread {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wine-2);
+  color: #fff;
+  font-size: var(--fs-small);
+  font-weight: 800;
+  line-height: 22px;
+  text-align: center;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .felt {
   flex: 1;
   position: relative;

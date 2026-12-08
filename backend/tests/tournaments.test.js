@@ -401,7 +401,7 @@ test('préférence : rappels de tournoi désactivables', async () => {
   assert.equal((await auth(request.get('/api/users/me'), u)).body.tournamentEmails, true);
   assert.equal((await auth(request.put('/api/users/me/preferences'), u).send({ tournamentEmails: 'non' })).status, 422);
   const res = await auth(request.put('/api/users/me/preferences'), u).send({ tournamentEmails: false });
-  assert.deepEqual(res.body, { tournamentEmails: false, tournamentAnnouncements: true });
+  assert.deepEqual(res.body, { tournamentEmails: false, tournamentAnnouncements: true, chatEnabled: true });
   assert.equal((await auth(request.get('/api/users/me'), u)).body.tournamentEmails, false);
 });
 
@@ -413,7 +413,7 @@ test('préférence : annonces de tournoi activées par défaut, désactivables �
   assert.equal((await auth(request.put('/api/users/me/preferences'), u)
     .send({ tournamentAnnouncements: false, tournamentEmails: 'oui' })).status, 422, 'tout ou rien');
   const res = await auth(request.put('/api/users/me/preferences'), u).send({ tournamentAnnouncements: false });
-  assert.deepEqual(res.body, { tournamentEmails: true, tournamentAnnouncements: false });
+  assert.deepEqual(res.body, { tournamentEmails: true, tournamentAnnouncements: false, chatEnabled: true });
   const after = (await auth(request.get('/api/users/me'), u)).body;
   assert.equal(after.tournamentAnnouncements, false);
   assert.equal(after.tournamentEmails, true);

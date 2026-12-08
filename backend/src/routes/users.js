@@ -20,7 +20,7 @@ const router = express.Router();
 router.get('/me', requireAuth, async (req, res) => {
   try {
     const { rows } = await query(
-      `SELECT u.id, u.username, u.email, u.created_at, u.avatar, u.is_admin, u.tournament_emails, u.tournament_announcements,
+      `SELECT u.id, u.username, u.email, u.created_at, u.avatar, u.is_admin, u.tournament_emails, u.tournament_announcements, u.chat_enabled,
               u.password_hash IS NOT NULL AS has_password,
               ARRAY(SELECT provider FROM user_identities i WHERE i.user_id = u.id ORDER BY provider) AS providers,
               u.rating_classic, u.rating_mondoubleau,
@@ -47,6 +47,7 @@ router.get('/me', requireAuth, async (req, res) => {
       // inscrit, annonce de chaque nouveau tournoi.
       tournamentEmails: u.tournament_emails,
       tournamentAnnouncements: u.tournament_announcements,
+      chatEnabled: u.chat_enabled, // chat en partie (#360)
       stats: formatStats(u),
       ratings: {
         classic: Number(u.rating_classic),
@@ -61,10 +62,14 @@ router.get('/me', requireAuth, async (req, res) => {
 });
 
 // ─── PUT /api/users/me/preferences ────────────────────────────────────────────
-// Préférences du joueur : emails des tournois (#345). Chaque champ est
+// Préférences du joueur : emails des tournois (#345), chat en partie (#360). Chaque champ est
 // facultatif ; ceux absents gardent leur valeur. Renvoie les deux valeurs.
 
-const PREFERENCES = { tournamentEmails: 'tournament_emails', tournamentAnnouncements: 'tournament_announcements' };
+const PREFERENCES = {
+  tournamentEmails: 'tournament_emails',
+  tournamentAnnouncements: 'tournament_announcements',
+  chatEnabled: 'chat_enabled', // chat en partie (#360)
+};
 
 router.put('/me/preferences', requireAuth, async (req, res) => {
   const body = req.body || {};
@@ -75,10 +80,14 @@ router.put('/me/preferences', requireAuth, async (req, res) => {
   try {
     const sets = keys.map((k, i) => `${PREFERENCES[k]} = $${i + 2}`).join(', ');
     const { rows } = await query(
-      `UPDATE users SET ${sets} WHERE id = $1 RETURNING tournament_emails, tournament_announcements`,
+      `UPDATE users SET ${sets} WHERE id = $1 RETURNING tournament_emails, tournament_announcements, chat_enabled`,
       [req.user.id, ...keys.map(k => body[k])]);
     if (!rows.length) return res.status(404).json({ error: 'Utilisateur introuvable.' });
-    res.json({ tournamentEmails: rows[0].tournament_emails, tournamentAnnouncements: rows[0].tournament_announcements });
+    res.json({
+      tournamentEmails: rows[0].tournament_emails,
+      tournamentAnnouncements: rows[0].tournament_announcements,
+      chatEnabled: rows[0].chat_enabled,
+    });
   } catch (err) {
     req.log.error({ err }, 'PUT /users/me/preferences');
     res.status(500).json({ error: 'Erreur interne.' });
