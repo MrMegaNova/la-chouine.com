@@ -306,6 +306,16 @@ export const visitsApi = {
     apiCall<Record<string, never>>('POST', '/visits', payload, token),
 };
 
+// Encart de la page d'accueil (#364).
+export interface BannerText { eyebrow: string; headline: string; body: string }
+export type PublicBanner = ({ enabled: true; version: number } & BannerText) | { enabled: false };
+export type BannerEvent = 'share' | 'copy' | 'close';
+export const siteApi = {
+  banner: () => apiCall<PublicBanner>('GET', '/site/banner'),
+  event: (kind: BannerEvent, version: number) =>
+    apiCall<Record<string, never>>('POST', '/site/banner/events', { kind, version }),
+};
+
 export interface Ranked { label: string; visits: number; visitors: number }
 
 export interface DashboardDay {
@@ -380,7 +390,14 @@ export interface AdminAudience extends Stamp {
   };
 }
 export interface ServerRelease { version: string; commit: string | null; startedAt: string }
-export interface AdminSite { server: ServerRelease }
+export interface AdminBanner extends BannerText {
+  enabled: boolean; version: number; since: string | null;
+  stats: Record<BannerEvent, number>;
+}
+export interface AdminSite {
+  server: ServerRelease;
+  banner: AdminBanner & { defaults: BannerText; limits: Record<keyof BannerText, number> };
+}
 export interface ActiveSanction {
   id: string; kind: 'mute' | 'suspend'; endsAt: string | null; message: string | null; createdAt: string;
   user: { id: string; username: string };
@@ -481,6 +498,8 @@ export const adminApi = {
     apiCall<AdminAudience & { error?: string }>('GET', `/admin/stats/audience?days=${days}`, undefined, token),
   site: (token: string) =>
     apiCall<AdminSite & { error?: string }>('GET', '/admin/site', undefined, token),
+  saveBanner: (banner: BannerText & { enabled: boolean }, token: string) =>
+    apiCall<{ banner: AdminBanner; error?: string }>('PUT', '/admin/site/banner', banner, token),
   sanctions: (token: string) =>
     apiCall<{ sanctions: ActiveSanction[]; error?: string }>('GET', '/admin/sanctions', undefined, token),
   players: (params: { days: number; sort: PlayerSort; dir: 'asc' | 'desc'; page: number; q: string }, token: string) => {

@@ -11,6 +11,7 @@ const { IP_RETENTION_DAYS } = require('../services/visits');
 const config = require('../config');
 const tournaments = require('../services/tournaments');
 const moderation = require('../services/moderation');
+const siteSettings = require('../services/siteSettings');
 const notifier = require('../realtime/notifier');
 const matchmakingStore = require('../realtime/matchmakingStore');
 
@@ -367,7 +368,26 @@ router.get('/stats/audience', handle('stats/audience', async (req) => {
   return { ...stamp(days), ipRetentionDays: IP_RETENTION_DAYS, geoSource, visits: { ...visitData, recent } };
 }));
 
-router.get('/site', handle('site', async () => ({ server: { ...config.release, startedAt: STARTED_AT } })));
+router.get('/site', handle('site', async () => {
+  const banner = await siteSettings.getBanner();
+  return {
+    server: { ...config.release, startedAt: STARTED_AT },
+    banner: { ...banner, defaults: siteSettings.DEFAULT_BANNER, limits: siteSettings.LIMITS,
+      stats: await siteSettings.bannerStats(banner.version) },
+  };
+}));
+
+// Encart de la page d'accueil (#364).
+router.put('/site/banner', async (req, res) => {
+  try {
+    const banner = await siteSettings.saveBanner(req.body, req.user.id);
+    res.json({ banner: { ...banner, stats: await siteSettings.bannerStats(banner.version) } });
+  } catch (err) {
+    if (err instanceof siteSettings.SettingsError) return res.status(400).json({ error: err.message });
+    req.log.error({ err }, 'PUT /admin/site/banner');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
 
 // ─── GET /api/admin/players?days=30&sort=minutes&dir=desc&page=1&q= ───────────
 // Joueurs et leur activité sur la période (#346), triés et paginés.

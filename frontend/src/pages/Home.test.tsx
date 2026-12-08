@@ -9,6 +9,8 @@ vi.mock('@/api/client', () => ({
   gamesApi: {},
   visitsApi: { track: vi.fn(() => Promise.resolve({ ok: true, status: 204, data: {} })) },
   tournamentsApi: { list: vi.fn(() => new Promise(() => {})) },
+  siteApi: { banner: vi.fn(() => new Promise(() => {})), event: vi.fn() },
+  usersApi: { invitation: vi.fn(() => new Promise(() => {})) },
 }));
 
 import Home from './Home';

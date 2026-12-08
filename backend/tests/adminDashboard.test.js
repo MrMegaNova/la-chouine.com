@@ -11,6 +11,7 @@ const supertest = require('supertest');
 const { useMockRedis, closeRedis } = require('./helpers/redis');
 const { pool, query } = require('../src/db');
 const app = require('../src/app');
+const siteSettings = require('../src/services/siteSettings');
 const geo = require('../src/services/geo');
 const visits = require('../src/services/visits');
 const { recordMatch } = require('../src/services/matchRecorder');
@@ -469,3 +470,51 @@ test('accueil : chiffres de la période comparés à la période précédente (#
   assert.ok(after.onlineGames.value >= 1 && after.activePlayers.value >= 2);
   assert.ok(after.playMinutes.previous - before.playMinutes.previous >= 5);
 });
+
+test('encart de l’accueil : texte modifiable, versions, clics comptés (#364)', async () => {
+  // Seul fichier à toucher l'encart : on repart du texte par défaut.
+  await pool.query(`DELETE FROM site_settings WHERE key = 'banner'`);
+  await pool.query('DELETE FROM banner_events');
+  const admin = await createUser({ admin: true });
+  const player = await createUser();
+
+  const initial = (await request.get('/api/site/banner')).body;
+  assert.deepEqual(initial, { enabled: true, ...pick(siteSettings.DEFAULT_BANNER), version: 0 });
+
+  const put = (body, who = admin) => request.put('/api/admin/site/banner').set('Authorization', `Bearer ${who.token}`).send(body);
+  assert.equal((await put({ headline: 'x' }, player)).status, 403);
+  assert.equal((await put({ headline: '' })).status, 400);
+  assert.equal((await put({ headline: 'x'.repeat(91) })).status, 400);
+
+  const saved = await put({ enabled: true, eyebrow: 'Annonce', headline: 'Tournoi dimanche !', body: 'Venez nombreux.\nÀ 15 h.' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.banner.version, 1);
+  const shown = (await request.get('/api/site/banner')).body;
+  assert.equal(shown.headline, 'Tournoi dimanche !');
+  assert.equal(shown.body, 'Venez nombreux.\nÀ 15 h.');
+
+  // Clics : comptés pour la version affichée, ignorés pour une ancienne ou un type inconnu.
+  for (const kind of ['share', 'copy', 'copy', 'close', 'hack']) {
+    assert.equal((await request.post('/api/site/banner/events').send({ kind, version: 1 })).status, 204);
+  }
+  await request.post('/api/site/banner/events').send({ kind: 'share', version: 0 });
+  let site = (await adminGet(admin, '/site')).body;
+  assert.deepEqual(site.banner.stats, { share: 1, copy: 2, close: 1 });
+  assert.equal(site.banner.defaults.eyebrow, siteSettings.DEFAULT_BANNER.eyebrow);
+
+  // Masquer sans changer le texte : même version, l'accueil n'affiche rien.
+  const hidden = await put({ ...shown, enabled: false });
+  assert.equal(hidden.body.banner.version, 1);
+  assert.deepEqual((await request.get('/api/site/banner')).body, { enabled: false });
+
+  // Nouveau texte : nouvelle version, compteurs repartis de zéro.
+  await put({ ...shown, enabled: true, headline: 'Autre accroche' });
+  site = (await adminGet(admin, '/site')).body;
+  assert.equal(site.banner.version, 2);
+  assert.deepEqual(site.banner.stats, { share: 0, copy: 0, close: 0 });
+
+  await pool.query(`DELETE FROM site_settings WHERE key = 'banner'`);
+  await pool.query('DELETE FROM banner_events');
+});
+
+function pick({ eyebrow, headline, body }) { return { eyebrow, headline, body }; }
