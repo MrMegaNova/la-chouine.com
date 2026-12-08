@@ -10,7 +10,7 @@ Jeu de cartes français (la Chouine) en ligne, jouable contre l'IA ou en PvP cla
   - `frontend/src/game/engine.ts` — moteur de jeu (TS).
   - `frontend/src/store/` — stores Zustand (`gameStore`, `onlineStore`, `authStore`, `notificationStore`, `soundStore`).
   - `frontend/src/sound/` — effets sonores (#155) : bruitages Kenney (CC0) et sons générés ; déclenchés par `useGameSounds` dans `GameTable` (local et en ligne), coupables via `SoundToggle`.
-  - `frontend/src/pages/Admin.tsx` — tableau de bord administrateur (#311) ; `frontend/src/analytics/` — mesure d'audience.
+  - `frontend/src/pages/Admin.tsx` — tableau de bord administrateur (#311), en onglets (`/admin/:tab`, #363) : chaque onglet a sa route API (`/api/admin/overview`, `/api/admin/stats/*`, `/api/admin/site`…) et ne charge que ses données ; `frontend/src/analytics/` — mesure d’audience.
 - **Backend** : Node 24, Express 5, PostgreSQL (`pg`), Redis (`ioredis` 5), WebSocket (`ws`), JWT, bcryptjs 3, nodemailer 10, pino, `maxmind` (géolocalisation DB-IP, #311).
   - `backend/src/game/engine.js` — moteur de jeu (JS), **doit rester synchrone avec le moteur TS**.
   - `backend/src/game/session.js` — `GameSession` autoritatif ; `toJSON`/`fromJSON` pour Redis (#31).

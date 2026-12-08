@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   adminApi,
-  type AdminReportDetail, type AdminReportItem, type PlayerRecord, type ReportDecision, type SanctionDuration,
+  type ActiveSanction, type AdminReportDetail, type AdminReportItem, type PlayerRecord, type ReportDecision, type SanctionDuration,
 } from '@/api/client';
 import { StatTile } from './charts';
 import { REPORT_REASONS } from '@/components/game/reportReasons';
@@ -197,8 +197,53 @@ function ReportSheet({ id, token, onDone }: { id: string; token: string; onDone:
   );
 }
 
-export function ReportsAdmin({ token }: { token: string }) {
-  const [status, setStatus] = useState<'open' | 'closed'>('open');
+/** Toutes les sanctions en cours (#363), levables. */
+function ActiveSanctions({ token, onChange }: { token: string; onChange: () => void }) {
+  const [list, setList] = useState<ActiveSanction[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    adminApi.sanctions(token).then(({ ok, data }) => {
+      if (!active) return;
+      if (ok) { setList(data.sanctions); setError(null); } else setError(data.error ?? 'Chargement impossible.');
+    });
+    return () => { active = false; };
+  }, [token, reload]);
+  const revoke = async (s: ActiveSanction) => {
+    if (!window.confirm(`Lever la sanction de ${s.user.username} ?`)) return;
+    const { ok, data } = await adminApi.revokeSanction(s.id, token);
+    if (!ok) { setError(data.error ?? 'Impossible de lever la sanction.'); return; }
+    setReload(n => n + 1);
+    onChange();
+  };
+  if (error) return <p className="form-error" role="alert">{error}</p>;
+  if (!list) return <p>Chargement…</p>;
+  if (!list.length) return <p style={{ fontSize: 14, color: MUTED }}>Aucune sanction en cours.</p>;
+  return (
+    <div style={{ overflowX: 'auto', marginTop: 12 }}>
+      <table className="admin-table">
+        <thead><tr><th>Joueur</th><th>Sanction</th><th>Jusqu’au</th><th>Depuis</th><th>Message</th><th></th></tr></thead>
+        <tbody>
+          {list.map(s => (
+            <tr key={s.id}>
+              <td><b>{s.user.username}</b></td>
+              <td>{KINDS[s.kind]}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{s.endsAt ? dateTime(s.endsAt) : 'Définitive'}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{dateTime(s.createdAt)}</td>
+              <td>{s.message ?? '—'}</td>
+              <td><button type="button" className="btn btn--sm btn--ghost" onClick={() => revoke(s)}>Lever</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ReportsAdmin({ token, onChange }: { token: string; onChange?: () => void }) {
+  // Vue : signalements ouverts, traités, ou sanctions en cours (#363).
+  const [status, setStatus] = useState<'open' | 'closed' | 'sanctions'>('open');
   const [list, setList] = useState<AdminReportItem[]>([]);
   const [counts, setCounts] = useState({ open: 0, closed: 0 });
   const [selected, setSelected] = useState<string | null>(null);
@@ -207,17 +252,17 @@ export function ReportsAdmin({ token }: { token: string }) {
 
   useEffect(() => {
     let active = true;
-    adminApi.reports(status, token).then(({ ok, data }) => {
+    adminApi.reports(status === 'closed' ? 'closed' : 'open', token).then(({ ok, data }) => {
       if (!active) return;
       if (!ok) { setError(data.error ?? 'Chargement impossible.'); return; }
       setError(null);
-      setList(data.reports);
+      if (status !== 'sanctions') setList(data.reports);
       setCounts(data.counts);
     });
     return () => { active = false; };
   }, [status, token, reload]);
 
-  const onDone = useCallback(() => setReload(n => n + 1), []);
+  const onDone = useCallback(() => { setReload(n => n + 1); onChange?.(); }, [onChange]);
 
   return (
     <section className="panel" style={{ marginTop: 16 }}>
@@ -232,13 +277,18 @@ export function ReportsAdmin({ token }: { token: string }) {
             aria-pressed={status === 'closed'} onClick={() => { setStatus('closed'); setSelected(null); }}>
             Traités ({counts.closed})
           </button>
+          <button type="button" className={`btn btn--sm ${status === 'sanctions' ? 'btn--gold' : 'btn--ghost'}`}
+            aria-pressed={status === 'sanctions'} onClick={() => { setStatus('sanctions'); setSelected(null); }}>
+            Sanctions en cours
+          </button>
         </div>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {list.length === 0 && !error && (
+      {status === 'sanctions' && <ActiveSanctions token={token} onChange={onDone} />}
+      {status !== 'sanctions' && list.length === 0 && !error && (
         <p style={{ fontSize: 14, color: MUTED }}>{status === 'open' ? 'Aucun signalement à traiter.' : 'Aucun signalement traité.'}</p>
       )}
-      {list.length > 0 && (
+      {status !== 'sanctions' && list.length > 0 && (
         <div className="admin-reports">
           <nav aria-label={status === 'open' ? 'Signalements ouverts' : 'Signalements traités'} className="admin-report-list">
             {list.map(r => (

@@ -330,24 +330,43 @@ export interface RecentVisit {
   username: string | null;
 }
 
-export interface Dashboard {
-  days: number;
-  generatedAt: string;
-  ipRetentionDays: number;
-  geoSource: string | null;
-  server: { version: string; commit: string | null; startedAt: string };
-  live: { online: number; inQueue: number; inGame: number } | null;
+// Tableau de bord en onglets (#363) : une réponse par onglet.
+export interface HeatmapCell { dow: number; hour: number; games: number; online: number }
+export interface OnlineEndCounts { normal: number; abandon: number; timeout: number; unknown: number }
+export interface PlayTimeBucketCounts { under10: number; under60: number; under300: number; over300: number }
+export interface LiveCounts { online: number; inQueue: number; inGame: number }
+export interface Kpi { value: number; previous: number }
+interface Stamp { days: number; generatedAt: string }
+
+export interface AdminOverview extends Stamp {
+  live: LiveCounts | null;
+  kpis: { activePlayers: Kpi; onlineGames: Kpi; playMinutes: Kpi; signups: Kpi };
+  todo: {
+    openReports: number;
+    oldestReport: { username: string; createdAt: string } | null;
+    tournament: {
+      id: string; title: string; startsAt: string; phase: TournamentPhase; players: number;
+      announcements: { sent: number; total: number };
+    } | null;
+  };
+  daily: Array<{ day: string; activePlayers: number; onlineGames: number }>;
+}
+export interface AdminPlayersStats extends Stamp {
   players: { total: number; verified: number; active1d: number; active7d: number; active30d: number };
   daily: DashboardDay[];
-  playTime: {
-    timedGames: number; totalMinutes: number; averageMinutes: number | null;
-    /** Joueurs de la période par temps de jeu total (#346). */
-    players: { under10: number; under60: number; under300: number; over300: number };
-  };
-  /** Parties par jour de la semaine (1 = lundi) et heure de début, heure de Paris. */
-  heatmap: Array<{ dow: number; hour: number; games: number; online: number }>;
   retention: RetentionWeek[];
-  onlineEnds: { normal: number; abandon: number; timeout: number; unknown: number };
+  playTimeBuckets: PlayTimeBucketCounts;
+}
+export interface AdminGamesStats extends Stamp {
+  daily: DashboardDay[];
+  playTime: { timedGames: number; totalMinutes: number; averageMinutes: number | null };
+  /** Parties par jour de la semaine (1 = lundi) et heure de début, heure de Paris. */
+  heatmap: HeatmapCell[];
+  onlineEnds: OnlineEndCounts;
+}
+export interface AdminAudience extends Stamp {
+  ipRetentionDays: number;
+  geoSource: string | null;
   visits: {
     totals: { visits: number; visitor_days: number };
     byDay: Array<{ day: string; visits: number; visitors: number }>;
@@ -359,6 +378,12 @@ export interface Dashboard {
     campaigns: Array<Ranked & { signups: number }>;
     recent: RecentVisit[];
   };
+}
+export interface ServerRelease { version: string; commit: string | null; startedAt: string }
+export interface AdminSite { server: ServerRelease }
+export interface ActiveSanction {
+  id: string; kind: 'mute' | 'suspend'; endsAt: string | null; message: string | null; createdAt: string;
+  user: { id: string; username: string };
 }
 
 export interface RetentionRate { eligible: number; returned: number }
@@ -446,8 +471,18 @@ export interface AdminReportDetail extends AdminReportItem {
 }
 
 export const adminApi = {
-  dashboard: (days: number, token: string) =>
-    apiCall<Dashboard & { error?: string }>('GET', `/admin/dashboard?days=${days}`, undefined, token),
+  overview: (days: number, token: string) =>
+    apiCall<AdminOverview & { error?: string }>('GET', `/admin/overview?days=${days}`, undefined, token),
+  playersStats: (days: number, token: string) =>
+    apiCall<AdminPlayersStats & { error?: string }>('GET', `/admin/stats/players?days=${days}`, undefined, token),
+  gamesStats: (days: number, token: string) =>
+    apiCall<AdminGamesStats & { error?: string }>('GET', `/admin/stats/games?days=${days}`, undefined, token),
+  audience: (days: number, token: string) =>
+    apiCall<AdminAudience & { error?: string }>('GET', `/admin/stats/audience?days=${days}`, undefined, token),
+  site: (token: string) =>
+    apiCall<AdminSite & { error?: string }>('GET', '/admin/site', undefined, token),
+  sanctions: (token: string) =>
+    apiCall<{ sanctions: ActiveSanction[]; error?: string }>('GET', '/admin/sanctions', undefined, token),
   players: (params: { days: number; sort: PlayerSort; dir: 'asc' | 'desc'; page: number; q: string }, token: string) => {
     const qs = new URLSearchParams({
       days: String(params.days), sort: params.sort, dir: params.dir, page: String(params.page),

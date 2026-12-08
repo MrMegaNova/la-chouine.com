@@ -119,7 +119,7 @@ export default function App() {
           <Route path="/regles" element={<Rules />} />
           <Route path="/a-propos" element={<About />} />
           <Route path="/confidentialite" element={<Privacy />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/:tab?" element={<Admin />} />
           <Route path="/tournois" element={<Tournaments />} />
           <Route path="/tournois/:id" element={<Tournament />} />
           <Route path="/reset-password" element={<ResetPassword />} />

@@ -117,6 +117,13 @@ test('admin : liste, fiche complète (partie, conversation refusés compris, com
   assert.ok(s.mutedUntil > Date.now() + 6.9 * 24 * 3600e3);
   assert.equal(s.suspended, false);
   assert.equal((await chat.prefs(bob.id, alice.id, query)).muted, true, 'le chat refuse ses messages');
+
+  // Vue « Sanctions en cours » du tableau de bord (#363).
+  const active = await auth(request.get('/api/admin/sanctions'), admin);
+  assert.equal(active.status, 200);
+  const mine = active.body.sanctions.find(x => x.user.id === bob.id);
+  assert.equal(mine.kind, 'mute');
+  assert.equal(mine.message, 'Propos insultants.');
 });
 
 test('suspension définitive, notification au joueur, lue puis levée', async () => {

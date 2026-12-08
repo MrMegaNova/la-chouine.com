@@ -263,6 +263,19 @@ async function decide(id, { action, duration, message, adminId }) {
   });
 }
 
+/** Toutes les sanctions en cours (chat coupé, suspension), les plus proches de leur fin d'abord. */
+async function activeSanctionList(query = defaultQuery) {
+  const { rows } = await query(`
+    SELECT s.id, s.kind, s.ends_at, s.message, s.created_at, s.user_id, u.username
+    FROM sanctions s JOIN users u ON u.id = s.user_id
+    WHERE s.kind IN ('mute', 'suspend') AND s.revoked_at IS NULL AND (s.ends_at IS NULL OR s.ends_at > NOW())
+    ORDER BY s.ends_at ASC NULLS LAST, s.created_at`);
+  return rows.map(r => ({
+    id: String(r.id), kind: r.kind, endsAt: r.ends_at, message: r.message, createdAt: r.created_at,
+    user: { id: r.user_id, username: r.username },
+  }));
+}
+
 /** Lève une sanction en cours. @returns {Promise<string|null>} le joueur concerné */
 async function revokeSanction(id, query = defaultQuery) {
   const { rows } = await query(
@@ -297,5 +310,5 @@ async function markSeen(userId, sanctionId, query = defaultQuery) {
 module.exports = {
   REASONS, ACTIONS, DURATIONS, ModerationError,
   activeSanctions, suspensionMessage, untilText, createReport, listReports, reportDetail,
-  playerRecord, sanctionsOf, decide, revokeSanction, moderationFor, markSeen,
+  playerRecord, sanctionsOf, activeSanctionList, decide, revokeSanction, moderationFor, markSeen,
 };
