@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 vi.mock('@/api/client', () => ({
   adminApi: {
     reports: vi.fn(), overview: vi.fn(), playersStats: vi.fn(), gamesStats: vi.fn(), audience: vi.fn(),
-    site: vi.fn(), sanctions: vi.fn(), players: vi.fn(),
+    site: vi.fn(), sanctions: vi.fn(), players: vi.fn(), saveBanner: vi.fn(),
   },
   tournamentsApi: { adminList: vi.fn(async () => ({ ok: true, status: 200, data: { tournaments: [] } })) },
 }));
@@ -45,12 +45,20 @@ const overview = {
   daily: [{ day: '2026-12-08', activePlayers: 5, onlineGames: 7 }],
 };
 
+const TEXT = { eyebrow: 'Faites vivre la Chouine', headline: 'Plus on est de joueurs', body: 'Parlez-en.' };
+
 beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ token: 'tok', user: { isAdmin: true } as MeResponse });
   mocked(adminApi.reports).mockResolvedValue(ok({ status: 'open', counts: { open: 2, closed: 5 }, reports: [] }));
   mocked(adminApi.overview).mockResolvedValue(ok(overview));
-  mocked(adminApi.site).mockResolvedValue(ok({ server: { version: 'dev', commit: null, startedAt: '2026-12-08T10:00:00Z' } }));
+  mocked(adminApi.site).mockResolvedValue(ok({
+    server: { version: 'dev', commit: null, startedAt: '2026-12-08T10:00:00Z' },
+    banner: {
+      enabled: true, version: 1, since: '2026-11-26T10:00:00Z', ...TEXT, stats: { share: 9, copy: 4, close: 31 },
+      defaults: TEXT, limits: { eyebrow: 40, headline: 90, body: 300 },
+    },
+  }));
 });
 
 describe('<Admin> en onglets', () => {
@@ -89,6 +97,27 @@ describe('<Admin> en onglets', () => {
     renderAt('/admin');
     expect(screen.getByRole('alert')).toHaveTextContent('réservée aux administrateurs');
     expect(adminApi.overview).not.toHaveBeenCalled();
+  });
+});
+
+describe('onglet Site : encart de l’accueil (#364)', () => {
+  it('aperçu en direct, compteurs, enregistrement', async () => {
+    mocked(adminApi.saveBanner).mockImplementation(async (b: typeof TEXT) => ok({ banner: { ...b, version: 2, since: '2026-12-08T12:00:00Z', stats: { share: 0, copy: 0, close: 0 } } }));
+    const user = userEvent.setup();
+    renderAt('/admin/site');
+    const headline = await screen.findByLabelText(/Accroche/);
+    expect(screen.getByText(/9 partages · 4 copies du lien · fermé 31 fois/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+
+    await user.clear(headline);
+    await user.type(headline, 'Tournoi dimanche');
+    expect(screen.getByRole('heading', { name: 'Tournoi dimanche' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Visiteur' }));
+    expect(screen.getByText('L’adresse du site')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(adminApi.saveBanner).toHaveBeenCalledWith({ enabled: true, ...TEXT, headline: 'Tournoi dimanche' }, 'tok');
+    expect(await screen.findByText(/réapparaît chez ceux qui l’avaient fermé/)).toBeInTheDocument();
   });
 });
 

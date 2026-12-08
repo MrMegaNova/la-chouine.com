@@ -712,3 +712,112 @@
   cursor: pointer;
 }
 
+
+// Encart « Faites vivre la Chouine » de l'accueil (#364).
+.home-banner {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+  padding: 24px;
+  border-radius: 18px;
+  border: 1px solid var(--gold);
+  background: linear-gradient(180deg, #123026, #0e2419);
+}
+.home-banner__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid rgba(201, 161, 74, 0.35);
+  background: transparent;
+  color: var(--cream);
+  font-size: 16px;
+  cursor: pointer;
+  &:hover { border-color: var(--gold); }
+  &:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+}
+.home-banner__text {
+  flex: 999 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 40px;
+}
+.home-banner__eyebrow {
+  font-size: var(--fs-small);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+}
+.home-banner__headline {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 900;
+  font-size: 26px;
+  line-height: 1.15;
+}
+.home-banner__body {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.home-banner__share {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-banner__note { font-size: var(--fs-small); color: var(--cream-2); }
+.home-banner__link {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(247, 240, 223, 0.07);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.home-banner__buttons {
+  display: flex;
+  gap: 8px;
+  > .btn { flex: 1; }
+}
+
+// Onglet Site du tableau de bord (#364).
+.admin-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.admin-banner__form {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  textarea { width: 100%; font: inherit; }
+}
+.admin-banner__preview {
+  flex: 999 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.admin-banner__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 700;
+  input { width: 20px; height: 20px; }
+}
+.admin-banner__count { float: right; font-weight: 400; opacity: 0.8; }
+.admin-banner__help { margin: 0; font-size: var(--fs-small); color: var(--cream-2); }

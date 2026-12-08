@@ -84,6 +84,11 @@ export default function Privacy() {
           <li>votre pseudo, si vous êtes connecté.</li>
         </ul>
         <p style={P}>
+          Les clics sur l'encart de la page d'accueil (partager, copier le lien, fermer) sont
+          seulement comptés, sans rien qui vous identifie. Quand vous fermez l'encart, votre
+          navigateur garde ce choix jusqu'au prochain changement de son texte.
+        </p>
+        <p style={P}>
           Ces informations ne sont ni vendues ni partagées. Pour ne pas être mesuré, activez
           dans votre navigateur l'option « Ne pas me suivre » (Do Not Track) ou le Global
           Privacy Control : le site n'enregistre alors plus vos visites.

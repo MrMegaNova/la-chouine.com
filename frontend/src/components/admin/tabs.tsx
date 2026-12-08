@@ -1,4 +1,7 @@
-import { adminApi, type ServerRelease } from '@/api/client';
+import { useState } from 'react';
+import { adminApi, type AdminSite, type BannerText, type ServerRelease } from '@/api/client';
+import { BannerView } from '@/components/HomeBanner';
+import { playerFoot, VISITOR_FOOT } from '@/components/bannerFoot';
 import { BarChart, LineChart, RankedTable, StatTile } from './charts';
 import { Heatmap, OnlineEnds, PlayTimeBuckets, RetentionTable } from './insights';
 import { PlayersPanel } from './players';
@@ -176,13 +179,107 @@ export function Versions({ server }: { server: ServerRelease }) {
   );
 }
 
+const FIELDS: Array<{ key: keyof BannerText; label: string; multiline?: boolean }> = [
+  { key: 'eyebrow', label: 'Petit titre' },
+  { key: 'headline', label: 'Accroche' },
+  { key: 'body', label: 'Texte', multiline: true },
+];
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+
+/** Encart de la page d'accueil (#364) : texte, affichage, aperçu, compteurs. */
+function BannerEditor({ initial, token }: { initial: AdminSite['banner']; token: string }) {
+  const [saved, setSaved] = useState(initial);
+  const [form, setForm] = useState({ enabled: initial.enabled, eyebrow: initial.eyebrow, headline: initial.headline, body: initial.body });
+  const [mode, setMode] = useState<'player' | 'visitor'>('player');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const dirty = (['enabled', 'eyebrow', 'headline', 'body'] as const).some(k => form[k] !== saved[k]);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const { ok, data } = await adminApi.saveBanner(form, token);
+    setBusy(false);
+    if (!ok) { setMessage({ ok: false, text: data.error ?? 'Enregistrement impossible.' }); return; }
+    setSaved(s => ({ ...s, ...data.banner }));
+    setMessage({ ok: true, text: data.banner.version !== saved.version
+      ? 'Enregistré. L’encart réapparaît chez ceux qui l’avaient fermé.' : 'Enregistré.' });
+  };
+
+  const link = mode === 'player'
+    ? { label: 'Votre lien d’invitation', url: 'https://la-chouine.com/i/abc234', foot: playerFoot(2) }
+    : { label: 'L’adresse du site', url: 'https://la-chouine.com', foot: VISITOR_FOOT };
+  const { stats } = saved;
+
+  return (
+    <div className="admin-banner">
+      <form className="panel admin-banner__form" onSubmit={save}>
+        <h2 className="admin-chart-title" style={{ margin: 0 }}>Encart de la page d’accueil</h2>
+        <label className="admin-banner__check">
+          <input type="checkbox" checked={form.enabled} onChange={e => setForm(f => ({ ...f, enabled: e.target.checked }))} />
+          Afficher l’encart
+        </label>
+        {FIELDS.map(({ key, label, multiline }) => {
+          const max = saved.limits[key];
+          const props = {
+            id: `banner-${key}`, value: form[key], maxLength: max,
+            onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm(f => ({ ...f, [key]: e.target.value })),
+          };
+          return (
+            <div className="field" key={key}>
+              <label htmlFor={props.id}>{label} <span className="admin-banner__count">{form[key].length} / {max}</span></label>
+              {multiline ? <textarea rows={4} {...props} /> : <input {...props} required={key === 'headline'} />}
+            </div>
+          );
+        })}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="submit" className="btn btn--gold" disabled={busy || !dirty}>Enregistrer</button>
+          <button type="button" className="btn btn--ghost" onClick={() => setForm(f => ({ ...f, ...saved.defaults }))}>Texte par défaut</button>
+        </div>
+        <div role="status">
+          {message && <p className={message.ok ? 'form-ok' : 'form-error'} style={{ margin: 0 }}>{message.text}</p>}
+        </div>
+        <p className="admin-banner__help">
+          Les boutons « Partager » et « Copier le lien » sont ajoutés seuls : lien d’invitation personnel pour un joueur
+          connecté, adresse du site pour un visiteur. Changer le texte fait réapparaître l’encart chez ceux qui l’avaient fermé.
+        </p>
+        <p className="admin-banner__help">
+          {saved.since ? `Texte affiché depuis le ${shortDate(saved.since)}` : 'Texte par défaut'} · {stats.share} partage{stats.share > 1 ? 's' : ''}
+          {' '}· {stats.copy} copie{stats.copy > 1 ? 's' : ''} du lien · fermé {stats.close} fois
+        </p>
+      </form>
+
+      <section className="admin-banner__preview" aria-label="Aperçu de l’encart">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <h2 className="admin-eyebrow" style={{ margin: 0 }}>Aperçu</h2>
+          <div role="group" aria-label="Aperçu pour" style={{ display: 'flex', gap: 6 }}>
+            {([['player', 'Joueur connecté'], ['visitor', 'Visiteur']] as const).map(([id, label]) => (
+              <button key={id} type="button" className={`btn btn--sm ${mode === id ? 'btn--gold' : 'btn--ghost'}`}
+                aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        {form.enabled && form.headline.trim()
+          ? <BannerView text={form} link={link} canShare onShare={() => {}} onCopy={() => {}} onClose={() => {}} />
+          : <p className="panel" style={{ margin: 0 }}>
+              {form.enabled ? 'Écrivez une accroche pour voir l’encart.'
+                : 'L’encart est masqué : la page d’accueil passe directement à « Trois façons de jouer ».'}
+            </p>}
+      </section>
+    </div>
+  );
+}
+
 export function SiteTab({ token }: { token: string }) {
   const { data, error } = useAdminData(() => adminApi.site(token), [token]);
   if (!data) return <Status data={data} error={error} />;
   return (
-    <section className="panel">
-      <h2 className="admin-chart-title">Versions</h2>
-      <Versions server={data.server} />
-    </section>
+    <>
+      <BannerEditor initial={data.banner} token={token} />
+      <section className="panel">
+        <h2 className="admin-chart-title">Versions</h2>
+        <Versions server={data.server} />
+      </section>
+    </>
   );
 }

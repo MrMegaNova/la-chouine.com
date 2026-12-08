@@ -15,6 +15,7 @@ const gamesRoutes   = require('./routes/games');
 const onlineRoutes  = require('./routes/online');
 const invitationsRoutes = require('./routes/invitations');
 const visitsRoutes  = require('./routes/visits');
+const siteRoutes    = require('./routes/site');
 const adminRoutes   = require('./routes/admin');
 const tournamentsRoutes = require('./routes/tournaments');
 const reportsRoutes = require('./routes/reports');
@@ -65,6 +66,7 @@ app.use('/api/games',   apiLimiter,  gamesRoutes);
 app.use('/api/online',  apiLimiter,  onlineRoutes);
 app.use('/api/invitations', invitationLimiter, invitationsRoutes);
 app.use('/api/visits',  visitLimiter, visitsRoutes);
+app.use('/api/site',    visitLimiter, siteRoutes); // encart de l'accueil (#364)
 app.use('/api/admin',   apiLimiter,  adminRoutes);
 app.use('/api/tournaments', apiLimiter, tournamentsRoutes);
 app.use('/api/reports', apiLimiter, reportsRoutes); // signalements (#360)

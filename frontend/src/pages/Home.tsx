@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { PlayingCard } from '@/components/game/PlayingCard';
 import { OnlineCta } from '@/components/online/OnlineCta';
 import { TournamentBanner } from '@/components/tournaments/TournamentBanner';
+import { HomeBanner } from '@/components/HomeBanner';
 import { useGameLauncher } from '@/hooks/useGameLauncher';
 import type { Card } from '@/game/types';
 
@@ -70,6 +71,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <HomeBanner />
 
       <section>
         <div className="wrap" style={{ paddingBottom: 50 }}>
