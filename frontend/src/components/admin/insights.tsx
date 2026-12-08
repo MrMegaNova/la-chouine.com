@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Dashboard } from '@/api/client';
+import type { HeatmapCell, OnlineEndCounts, PlayTimeBucketCounts, RetentionWeek } from '@/api/client';
 import { SERIES, heatAlpha, percent, shortDay } from './scale';
 
 // Statistiques d'activité du tableau de bord (#346) : affluence, rétention,
@@ -12,7 +12,7 @@ const fmt = (n: number) => n.toLocaleString('fr-FR');
 const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? 's' : ''}`;
 
 /** Parties par jour de la semaine et heure de début (heure de Paris). */
-export function Heatmap({ cells }: { cells: Dashboard['heatmap'] }) {
+export function Heatmap({ cells }: { cells: HeatmapCell[] }) {
   const [onlineOnly, setOnlineOnly] = useState(false);
   const value = (dow: number, hour: number) => {
     const c = cells.find(x => x.dow === dow && x.hour === hour);
@@ -68,7 +68,7 @@ function Rate({ r }: { r: { eligible: number; returned: number } }) {
 }
 
 /** Part des inscrits de chaque semaine revenus jouer à J+1, J+7, J+30. */
-export function RetentionTable({ weeks }: { weeks: Dashboard['retention'] }) {
+export function RetentionTable({ weeks }: { weeks: RetentionWeek[] }) {
   return (
     <div>
       <h3 className="admin-chart-title">Rétention</h3>
@@ -118,7 +118,7 @@ function Shares({ rows }: { rows: Array<{ label: string; n: number }> }) {
 }
 
 /** Joueurs de la période répartis par temps de jeu total. */
-export function PlayTimeBuckets({ buckets }: { buckets: Dashboard['playTime']['players'] }) {
+export function PlayTimeBuckets({ buckets }: { buckets: PlayTimeBucketCounts }) {
   return (
     <div>
       <h3 className="admin-chart-title">Joueurs par temps de jeu</h3>
@@ -134,7 +134,7 @@ export function PlayTimeBuckets({ buckets }: { buckets: Dashboard['playTime']['p
 }
 
 /** Fin des parties en ligne : menées au bout, abandonnées, temps écoulé. */
-export function OnlineEnds({ ends }: { ends: Dashboard['onlineEnds'] }) {
+export function OnlineEnds({ ends }: { ends: OnlineEndCounts }) {
   const rows = [
     { label: 'Terminées normalement', n: ends.normal },
     { label: 'Abandonnées', n: ends.abandon },

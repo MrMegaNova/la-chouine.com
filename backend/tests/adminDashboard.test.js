@@ -75,11 +75,13 @@ after(async () => {
 // ─── Accès ────────────────────────────────────────────────────────────────────
 
 test('le tableau de bord exige une session, puis le droit administrateur', async () => {
-  assert.equal((await request.get('/api/admin/dashboard')).status, 401);
   const player = await createUser();
-  const res = await request.get('/api/admin/dashboard').set('Authorization', `Bearer ${player.token}`);
-  assert.equal(res.status, 403);
-  assert.equal(res.body.visits, undefined);
+  for (const path of ['/overview', '/stats/players', '/stats/games', '/stats/audience', '/site', '/sanctions']) {
+    assert.equal((await request.get(`/api/admin${path}`)).status, 401, path);
+    const res = await request.get(`/api/admin${path}`).set('Authorization', `Bearer ${player.token}`);
+    assert.equal(res.status, 403, path);
+    assert.equal(res.body.visits, undefined);
+  }
 });
 
 test('/users/me indique le droit administrateur', async () => {
@@ -180,27 +182,43 @@ test('le tableau de bord agrège joueurs, temps de jeu et visites', async () => 
      WHERE gp.user_id = $1 ORDER BY g.mode`, [a.id]);
   assert.deepEqual(durations.rows, [{ mode: 'ai', minutes: 180 }, { mode: 'online', minutes: 12 }]);
 
-  const res = await request.get('/api/admin/dashboard?days=7').set('Authorization', `Bearer ${admin.token}`);
-  assert.equal(res.status, 200);
-  const d = res.body;
-  assert.equal(d.days, 7);
-  assert.equal(d.ipRetentionDays, 30);
-  assert.equal(d.geoSource, 'test', 'base de géolocalisation utilisée');
-  // Version déployée : « dev » hors image Docker, date de démarrage du serveur.
-  assert.equal(d.server.version, 'dev');
-  assert.ok(!Number.isNaN(Date.parse(d.server.startedAt)));
-  assert.equal(d.daily.length, 7);
-  const today = d.daily[6];
-  assert.ok(today.signups >= 3);
-  assert.ok(today.activePlayers >= 2);
+  const get = async (path) => {
+    const res = await request.get(`/api/admin${path}`).set('Authorization', `Bearer ${admin.token}`);
+    assert.equal(res.status, 200, path);
+    return res.body;
+  };
+  const players = await get('/stats/players?days=7');
+  assert.equal(players.days, 7);
+  assert.equal(players.daily.length, 7);
+  assert.ok(players.daily[6].signups >= 3);
+  assert.ok(players.daily[6].activePlayers >= 2);
+  assert.ok(players.players.active1d >= 2);
+
+  const games = await get('/stats/games?days=7');
+  const today = games.daily[6];
   assert.ok(today.games.online >= 1 && today.games.ai >= 1);
   assert.ok(today.playMinutes >= 192);
-  assert.ok(d.players.active1d >= 2);
-  assert.ok(d.playTime.timedGames >= 2);
-  assert.ok(d.visits.byDay[6].visits >= 2);
-  assert.ok(d.visits.pages.some(p => p.label === PAGE && p.visits === 2 && p.visitors === 2));
+  assert.ok(games.playTime.timedGames >= 2);
 
-  const mine = d.visits.recent.filter(v => v.path === PAGE);
+  const audience = await get('/stats/audience?days=7');
+  assert.equal(audience.ipRetentionDays, 30);
+  assert.equal(audience.geoSource, 'test', 'base de géolocalisation utilisée');
+  assert.ok(audience.visits.byDay[6].visits >= 2);
+  assert.ok(audience.visits.pages.some(p => p.label === PAGE && p.visits === 2 && p.visitors === 2));
+
+  // Version déployée : « dev » hors image Docker, date de démarrage du serveur.
+  const site = await get('/site');
+  assert.equal(site.server.version, 'dev');
+  assert.ok(!Number.isNaN(Date.parse(site.server.startedAt)));
+
+  const overview = await get('/overview?days=7');
+  assert.ok(overview.kpis.onlineGames.value >= 1);
+  assert.ok(overview.kpis.activePlayers.value >= 2);
+  assert.ok(overview.kpis.playMinutes.value >= 192);
+  assert.ok(overview.daily[6].onlineGames >= 1);
+  assert.equal(typeof overview.todo.openReports, 'number');
+
+  const mine = audience.visits.recent.filter(v => v.path === PAGE);
   assert.equal(mine.length, 2);
   const fromA = mine.find(v => v.username === a.username);
   assert.equal(fromA.ip, '203.0.113.7');
@@ -224,7 +242,7 @@ test('campagnes : arrivées par lien suivi et inscriptions du jour (#290)', asyn
   assert.deepEqual(rows.map(r => r.source), [SRC, null, SRC, OTHER, null]);
 
   const admin = await createUser({ admin: true });
-  const res = await request.get('/api/admin/dashboard?days=7').set('Authorization', `Bearer ${admin.token}`);
+  const res = await request.get('/api/admin/stats/audience?days=7').set('Authorization', `Bearer ${admin.token}`);
   const byLabel = Object.fromEntries(res.body.visits.campaigns.map(c => [c.label, c]));
   assert.deepEqual(byLabel[SRC], { label: SRC, visits: 2, visitors: 2, signups: 1 });
   assert.deepEqual(byLabel[OTHER], { label: OTHER, visits: 1, visitors: 1, signups: 0 });
@@ -241,7 +259,7 @@ test('nom de campagne nettoyé', () => {
 
 test('la période est bornée entre 7 et 365 jours', async () => {
   const admin = await createUser({ admin: true });
-  const get = (q) => request.get(`/api/admin/dashboard${q}`).set('Authorization', `Bearer ${admin.token}`);
+  const get = (q) => request.get(`/api/admin/overview${q}`).set('Authorization', `Bearer ${admin.token}`);
   assert.equal((await get('?days=2')).body.days, 7);
   assert.equal((await get('?days=9999')).body.days, 365);
   assert.equal((await get('?days=abc')).body.days, 30);
@@ -386,7 +404,10 @@ test('affluence, rétention, répartition du temps de jeu et fins de partie', as
     WHERE id = $1
     RETURNING EXTRACT(ISODOW FROM created_at AT TIME ZONE 'Europe/Paris')::int AS dow`, [gameId]);
 
-  const d = (await adminGet(admin, '/dashboard?days=30')).body;
+  const d = {
+    ...(await adminGet(admin, '/stats/players?days=30')).body,
+    ...(await adminGet(admin, '/stats/games?days=30')).body,
+  };
   const cell = d.heatmap.find(c => c.dow === when.rows[0].dow && c.hour === 21);
   assert.ok(cell && cell.games >= 1 && cell.online >= 1, 'partie d’hier à 21 h');
 
@@ -402,7 +423,7 @@ test('affluence, rétention, répartition du temps de jeu et fins de partie', as
   const thisWeek = d.retention.at(-1);
   assert.ok(thisWeek.signups >= 2);
 
-  const buckets = d.playTime.players;
+  const buckets = d.playTimeBuckets;
   assert.ok(buckets.under10 + buckets.under60 + buckets.under300 + buckets.over300 >= 2);
   assert.ok(buckets.under60 >= 2, 'a et b ont joué 20 minutes');
   assert.ok(d.onlineEnds.abandon >= 1 && d.onlineEnds.normal >= 1);
@@ -430,4 +451,21 @@ test('les noms de lieux sont en français quand la base les fournit', async () =
   } finally {
     geo.setReader(FAKE_GEO);
   }
+});
+
+test('accueil : chiffres de la période comparés à la période précédente (#363)', async () => {
+  const admin = await createUser({ admin: true });
+  const [a, b] = [await createUser(), await createUser()];
+  // Les totaux sont globaux et d'autres fichiers ajoutent ou suppriment des
+  // parties en parallèle : la partie « précédente » est placée il y a 400 jours
+  // (période précédente d'une année), où aucun autre test n'écrit.
+  const before = (await adminGet(admin, '/overview?days=365')).body.kpis;
+  await online(a, b, { minutes: 8 });
+  const { gameId } = await online(b, a, { minutes: 6 });
+  await pool.query(`UPDATE games SET created_at = created_at - INTERVAL '400 days', ended_at = ended_at - INTERVAL '400 days'
+                    WHERE id = $1`, [gameId]);
+  const after = (await adminGet(admin, '/overview?days=365')).body.kpis;
+  assert.equal(after.onlineGames.previous - before.onlineGames.previous, 1);
+  assert.ok(after.onlineGames.value >= 1 && after.activePlayers.value >= 2);
+  assert.ok(after.playMinutes.previous - before.playMinutes.previous >= 5);
 });

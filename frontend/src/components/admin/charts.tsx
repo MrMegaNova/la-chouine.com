@@ -221,11 +221,16 @@ export function BarChart({ title, days, series, unit }: { title: string; days: s
 }
 
 /** Chiffre clé. */
-export function StatTile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+export function StatTile({ label, value, hint, trend }: {
+  label: string; value: string | number; hint?: string;
+  // Évolution sur la période précédente (#363) : texte et sens, pour la couleur.
+  trend?: { text: string; dir: 'up' | 'down' | 'flat' };
+}) {
   return (
     <div className="admin-tile">
       <div className="admin-tile__label">{label}</div>
       <div className="admin-tile__value">{typeof value === 'number' ? fmt(value) : value}</div>
+      {trend && <div className={`admin-tile__trend admin-tile__trend--${trend.dir}`}>{trend.text}</div>}
       {hint && <div className="admin-tile__hint">{hint}</div>}
     </div>
   );

@@ -268,44 +268,106 @@ async function recentVisits() {
   }));
 }
 
-// ─── GET /api/admin/dashboard?days=30 ─────────────────────────────────────────
+// ─── Tableau de bord en onglets (#363) ────────────────────────────────────────
+// Une route par onglet : chacun ne calcule que ce qu'il affiche.
 
-router.get('/dashboard', async (req, res) => {
-  const days = parseDays(req.query.days);
-  try {
-    const [live, playerCounts, perDay, time, visitData, recent, geoSource, hours, cohorts, buckets, ends] = await Promise.all([
-      presenceStore.counts().catch(() => null),
-      players(),
-      daily(days),
-      playTime(days),
-      visitStats(days),
-      recentVisits(),
-      geo.sourceName().catch(() => null),
-      heatmap(days),
-      retention(days),
-      playTimeBuckets(days),
-      endReasons(days),
-    ]);
-    res.json({
-      days,
-      generatedAt: new Date().toISOString(),
-      ipRetentionDays: IP_RETENTION_DAYS,
-      geoSource,
-      server: { ...config.release, startedAt: STARTED_AT },
-      live,
-      players: playerCounts,
-      daily: perDay,
-      playTime: { ...time, players: buckets },
-      heatmap: hours,
-      retention: cohorts,
-      onlineEnds: ends,
-      visits: { ...visitData, recent },
-    });
-  } catch (err) {
-    req.log.error({ err }, 'GET /admin/dashboard');
+const handle = (name, fn) => async (req, res) => {
+  try { res.json(await fn(req)); }
+  catch (err) {
+    req.log.error({ err }, `GET /admin/${name}`);
     res.status(500).json({ error: 'Erreur interne.' });
   }
-});
+};
+const stamp = (days) => ({ days, generatedAt: new Date().toISOString() });
+
+// Période précédente, de même longueur : [PREV, SINCE).
+const PREV = `(${SINCE} - make_interval(days => $1::int))`;
+
+/** Chiffres clés de la période et de la précédente. */
+async function kpis(days) {
+  const active = (from, to) => `(SELECT COUNT(DISTINCT gp.user_id)::int FROM game_players gp JOIN games g ON g.id = gp.game_id
+      WHERE gp.user_id IS NOT NULL AND g.ended_at >= ${from}${to ? ` AND g.ended_at < ${to}` : ''})`;
+  const games = (from, to) => `(SELECT COUNT(*)::int FROM games g WHERE g.mode = 'online'
+      AND g.ended_at >= ${from}${to ? ` AND g.ended_at < ${to}` : ''})`;
+  const minutes = (from, to) => `(SELECT COALESCE(SUM(${MINUTES}), 0)::float FROM games g
+      WHERE g.ended_at >= ${from}${to ? ` AND g.ended_at < ${to}` : ''})`;
+  const signups = (from, to) => `(SELECT COUNT(*)::int FROM users
+      WHERE created_at >= ${from}${to ? ` AND created_at < ${to}` : ''})`;
+  const { rows } = await query(`
+    SELECT ${active(SINCE)} AS active, ${active(PREV, SINCE)} AS active_prev,
+           ${games(SINCE)} AS games, ${games(PREV, SINCE)} AS games_prev,
+           ${minutes(SINCE)} AS minutes, ${minutes(PREV, SINCE)} AS minutes_prev,
+           ${signups(SINCE)} AS signups, ${signups(PREV, SINCE)} AS signups_prev`, [days]);
+  const r = rows[0];
+  const pair = (k, round = false) => ({
+    value: round ? Math.round(Number(r[k])) : r[k],
+    previous: round ? Math.round(Number(r[`${k}_prev`])) : r[`${k}_prev`],
+  });
+  return {
+    activePlayers: pair('active'),
+    onlineGames: pair('games'),
+    playMinutes: pair('minutes', true),
+    signups: pair('signups'),
+  };
+}
+
+/** Ce qui demande une action : signalements ouverts, prochain tournoi. */
+async function todo() {
+  const reports = await query(`
+    SELECT COUNT(*)::int AS n,
+           (SELECT json_build_object('username', u.username, 'createdAt', r.created_at)
+              FROM reports r JOIN users u ON u.id = r.reported_id
+             WHERE r.status = 'open' ORDER BY r.created_at LIMIT 1) AS oldest
+    FROM reports WHERE status = 'open'`);
+  const { open } = await tournaments.list();
+  const next = open.find(t => t.phase === 'running' || t.phase === 'upcoming') ?? null;
+  let tournament = null;
+  if (next) {
+    const sent = await query(`
+      SELECT COUNT(*) FILTER (WHERE sent_at IS NOT NULL)::int AS sent, COUNT(*)::int AS total
+      FROM tournament_announcement_outbox WHERE tournament_id = $1`, [next.id]);
+    tournament = {
+      id: next.id, title: next.title, startsAt: next.startsAt, phase: next.phase, players: next.players,
+      announcements: sent.rows[0],
+    };
+  }
+  return { openReports: reports.rows[0].n, oldestReport: reports.rows[0].oldest, tournament };
+}
+
+router.get('/overview', handle('overview', async (req) => {
+  const days = parseDays(req.query.days);
+  const [live, figures, perDay, tasks] = await Promise.all([
+    presenceStore.counts().catch(() => null), kpis(days), daily(days), todo(),
+  ]);
+  return {
+    ...stamp(days), live, kpis: figures, todo: tasks,
+    daily: perDay.map(d => ({ day: d.day, activePlayers: d.activePlayers, onlineGames: d.games.online })),
+  };
+}));
+
+router.get('/stats/players', handle('stats/players', async (req) => {
+  const days = parseDays(req.query.days);
+  const [playerCounts, perDay, cohorts, buckets] = await Promise.all([
+    players(), daily(days), retention(days), playTimeBuckets(days),
+  ]);
+  return { ...stamp(days), players: playerCounts, daily: perDay, retention: cohorts, playTimeBuckets: buckets };
+}));
+
+router.get('/stats/games', handle('stats/games', async (req) => {
+  const days = parseDays(req.query.days);
+  const [perDay, time, hours, ends] = await Promise.all([daily(days), playTime(days), heatmap(days), endReasons(days)]);
+  return { ...stamp(days), daily: perDay, playTime: time, heatmap: hours, onlineEnds: ends };
+}));
+
+router.get('/stats/audience', handle('stats/audience', async (req) => {
+  const days = parseDays(req.query.days);
+  const [visitData, recent, geoSource] = await Promise.all([
+    visitStats(days), recentVisits(), geo.sourceName().catch(() => null),
+  ]);
+  return { ...stamp(days), ipRetentionDays: IP_RETENTION_DAYS, geoSource, visits: { ...visitData, recent } };
+}));
+
+router.get('/site', handle('site', async () => ({ server: { ...config.release, startedAt: STARTED_AT } })));
 
 // ─── GET /api/admin/players?days=30&sort=minutes&dir=desc&page=1&q= ───────────
 // Joueurs et leur activité sur la période (#346), triés et paginés.
@@ -551,6 +613,8 @@ router.post('/reports/:id/decision', async (req, res) => {
     res.status(500).json({ error: 'Erreur interne.' });
   }
 });
+
+router.get('/sanctions', handle('sanctions', async () => ({ sanctions: await moderation.activeSanctionList(query) })));
 
 router.post('/sanctions/:id/revoke', async (req, res) => {
   if (!ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Sanction introuvable.' });
