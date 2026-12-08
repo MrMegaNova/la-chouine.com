@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ReportReason } from '@/api/client';
+import { ReportDialog } from './ReportDialog';
 import type { ChatMessage } from '@/store/onlineStore';
 import { CHAT_MAX } from '@/store/onlineStore';
 import styles from './ChatPanel.module.scss';
@@ -11,22 +13,30 @@ import styles from './ChatPanel.module.scss';
 
 export const QUICK_REPLIES = ['Bonne partie !', 'Bien joué !', 'Merci', 'Une revanche ?'];
 
-export function ChatPanel({ messages, notice, opponent, onSend, onClose }: {
+export function ChatPanel({ messages, notice, opponent, onSend, onClose, onReport }: {
   messages: ChatMessage[];
   notice: string | null;
   opponent: string | null;
   onSend: (text: string) => void;
   onClose: () => void;
+  // Signalement (#360) : renvoie un message d'erreur, ou null si enregistré.
+  onReport?: (reason: ReportReason, comment: string) => Promise<string | null>;
 }) {
   const [draft, setDraft] = useState('');
   // Masquer l'adversaire pour la partie : choix local, rien n'est envoyé.
   const [muted, setMuted] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [reporting, setReporting] = useState(false);
+  const [reported, setReported] = useState(false);
+  // Échap ferme la fenêtre de signalement, pas le panneau.
+  const reportingRef = useRef(false);
+  reportingRef.current = reporting;
+  const cancelReport = useCallback(() => setReporting(false), []);
 
   useEffect(() => {
     inputRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !reportingRef.current) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -35,7 +45,17 @@ export function ChatPanel({ messages, notice, opponent, onSend, onClose }: {
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [shown.length, notice]);
+  }, [shown.length, notice, reported]);
+
+  const submitReport = async (reason: ReportReason, comment: string, hide: boolean) => {
+    if (!onReport) return null;
+    const err = await onReport(reason, comment);
+    if (err) return err;
+    if (hide) setMuted(true);
+    setReported(true);
+    setReporting(false);
+    return null;
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -55,6 +75,12 @@ export function ChatPanel({ messages, notice, opponent, onSend, onClose }: {
             onClick={() => setMuted(m => !m)}>
             {muted ? 'Afficher' : 'Masquer'}
           </button>
+          {onReport && (
+            <button type="button" className={`btn btn--ghost btn--sm ${styles.report}`}
+              disabled={reported} onClick={() => setReporting(true)}>
+              {reported ? 'Signalé' : 'Signaler'}
+            </button>
+          )}
           <button type="button" className="btn btn--ghost btn--sm"
             onClick={onClose} aria-label="Fermer le chat">✕</button>
         </div>
@@ -68,6 +94,11 @@ export function ChatPanel({ messages, notice, opponent, onSend, onClose }: {
           ))}
           {muted && <p className={styles.hint}>Messages de {who} masqués pour cette partie.</p>}
           {notice && <p role="status" className={styles.notice}>{notice}</p>}
+          {reported && (
+            <p role="status" className={styles.hint}>
+              Merci : votre signalement a été transmis à l’administrateur.
+            </p>
+          )}
         </div>
 
         <div className={styles.quick}>
@@ -90,6 +121,9 @@ export function ChatPanel({ messages, notice, opponent, onSend, onClose }: {
           <button type="submit" className="btn btn--gold btn--sm" disabled={!draft.trim()}>Envoyer</button>
         </form>
       </aside>
+      {reporting && onReport && (
+        <ReportDialog opponent={opponent} onSubmit={submitReport} onCancel={cancelReport} />
+      )}
     </>
   );
 }

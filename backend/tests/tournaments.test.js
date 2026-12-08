@@ -28,8 +28,22 @@ async function cleanup() {
   await pool.query(
     `DELETE FROM games WHERE id IN (
        SELECT gp.game_id FROM game_players gp JOIN users u ON u.id = gp.user_id WHERE u.email LIKE '%' || $1)`, [DOMAIN]);
-  await pool.query(`DELETE FROM tournaments WHERE title LIKE $1 || '%'`, [TITLE]);
-  await pool.query(`DELETE FROM users WHERE email LIKE '%' || $1`, [DOMAIN]);
+  // La file des annonces vise TOUS les joueurs, ceux des autres fichiers aussi :
+  // leurs nettoyages suppriment en même temps des lignes de cette file, dans un
+  // autre ordre. On vide d'abord la file de nos tournois, et on rejoue une
+  // suppression interrompue par un verrou mortel (40P01).
+  await retryOnDeadlock(() => pool.query(`
+    DELETE FROM tournament_announcement_outbox
+    WHERE tournament_id IN (SELECT id FROM tournaments WHERE title LIKE $1 || '%')`, [TITLE]));
+  await retryOnDeadlock(() => pool.query(`DELETE FROM tournaments WHERE title LIKE $1 || '%'`, [TITLE]));
+  await retryOnDeadlock(() => pool.query(`DELETE FROM users WHERE email LIKE '%' || $1`, [DOMAIN]));
+}
+
+async function retryOnDeadlock(fn, tries = 5) {
+  for (let i = 1; ; i++) {
+    try { return await fn(); }
+    catch (err) { if (err.code !== '40P01' || i >= tries) throw err; }
+  }
 }
 
 let seq = 0;

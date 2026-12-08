@@ -7,6 +7,7 @@ import { Heatmap, OnlineEnds, PlayTimeBuckets, RetentionTable } from '@/componen
 import { PlayersPanel } from '@/components/admin/players';
 import { TournamentsAdmin } from '@/components/admin/tournaments';
 import { formatDuration as hours } from '@/components/admin/scale';
+import { ReportsAdmin } from '@/components/admin/reports';
 
 // Tableau de bord administrateur (#311). L'accès est vérifié par le serveur ;
 // cette page ne fait qu'afficher sa réponse (403 → message).
@@ -138,6 +139,8 @@ export default function Admin() {
             <div className="panel"><PlayTimeBuckets buckets={data.playTime.players} /></div>
             <div className="panel"><OnlineEnds ends={data.onlineEnds} /></div>
           </section>
+
+          <ReportsAdmin token={token} />
 
           <TournamentsAdmin token={token} />
 

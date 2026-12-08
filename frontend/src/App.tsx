@@ -31,6 +31,7 @@ import { applyPendingUpdate } from '@/pwa/serviceWorker';
 import { unlockAudio } from '@/sound/sounds';
 import { flushGuestMatches } from '@/game/guestMatches';
 import '@/styles/main.scss';
+import { ModerationNotice } from '@/components/ModerationNotice';
 
 export default function App() {
   const { restoreSession, token } = useAuthStore();
@@ -102,6 +103,7 @@ export default function App() {
   return (
     <>
       {!tableActive && <Header />}
+      {!tableActive && <ModerationNotice />}
       <main style={{ flex: 1 }}>
         <Routes>
           <Route path="/" element={<Home />} />

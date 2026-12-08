@@ -12,6 +12,7 @@ import { DealerCut } from './DealerCut';
 import { RulesPanel } from './RulesPanel';
 import { ChatPanel } from './ChatPanel';
 import type { ChatMessage } from '@/store/onlineStore';
+import type { ReportReason } from '@/api/client';
 import type { Card, Combo, GameState, HandResult as HandResultType } from '@/game/types';
 import styles from './GameTable.module.scss';
 
@@ -47,6 +48,8 @@ export interface GameController {
     open: boolean;
     setOpen: (open: boolean) => void;
     send: (text: string) => void;
+    // Signalement de l'adversaire : message d'erreur, ou null si enregistré.
+    report?: (reason: ReportReason, comment: string) => Promise<string | null>;
   };
 }
 
@@ -423,6 +426,7 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
           opponent={chat.opponent}
           onSend={chat.send}
           onClose={closeChat}
+          onReport={chat.report}
         />
       )}
       </div>

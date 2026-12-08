@@ -68,5 +68,6 @@ test('préférence chatEnabled : activée par défaut, désactivable dans le pro
   assert.equal(put.status, 200);
   assert.equal(put.body.chatEnabled, false);
 
-  assert.deepEqual(await chat.prefs(carl.id, alice.id, query), { senderEnabled: false, recipientEnabled: true });
+  assert.deepEqual(await chat.prefs(carl.id, alice.id, query),
+    { senderEnabled: false, recipientEnabled: true, muted: false, mutedUntil: null });
 });

@@ -52,6 +52,15 @@ const defaultChat = {
   history: (...a) => require('../services/chat').history(...a),
 };
 
+// Suspension du jeu en ligne (#360). En cas de panne de la base, le jeu reste
+// ouvert : la suspension est revérifiée à la prochaine entrée en file.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function defaultSuspensionOf(userId) {
+  if (!UUID_RE.test(String(userId))) return null; // comptes des tests du temps réel
+  try { return await require('../services/moderation').suspensionMessage(userId); }
+  catch (err) { logger.warn({ err, userId }, 'suspension : vérification impossible'); return null; }
+}
+
 // Raisons d'un refus de message, montrées à l'expéditeur.
 const CHAT_REFUSALS = {
   nogame: 'Aucune partie en cours.',
@@ -151,6 +160,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
   const tournamentJoin = opts.tournamentJoin || defaultTournamentJoin;
   // Chat en partie (#360) : persistance et préférences, injectables (tests sans base).
   const chat = opts.chat || defaultChat;
+  // Suspension du jeu en ligne (#360) : message d'erreur, ou null. Injectable.
+  const suspensionOf = opts.suspensionOf || defaultSuspensionOf;
   // Tâches des tournois (#345), sous le verrou du sweep : rappels, clôture.
   // Reçoit les tournois ayant une partie en cours ou une file ouverte, renvoie
   // ceux dont la file doit être fermée. Désactivé si non fourni (server.js le
@@ -534,6 +545,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     }
     if (msg.action === 'join') {
       if (await isBeingDeleted(user.id)) return send(ws, { t: 'error', error: 'Compte en cours de suppression.' });
+      const suspended = await suspensionOf(user.id);
+      if (suspended) return send(ws, { t: 'error', error: suspended, code: 'SUSPENDED' });
       if (await sessionStore.sessionIdForUser(user.id)) {
         return send(ws, { t: 'error', error: 'Une partie est déjà en cours.' });
       }
@@ -587,6 +600,11 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     if ((msg.action === 'invite' || msg.action === 'accept') && await isBeingDeleted(user.id)) {
       return send(ws, { t: 'error', error: 'Compte en cours de suppression.' });
     }
+    // Suspension (#360) : ni défier, ni accepter un défi.
+    if (msg.action === 'invite' || msg.action === 'accept') {
+      const suspended = await suspensionOf(user.id);
+      if (suspended) return send(ws, { t: 'error', error: suspended, code: 'SUSPENDED' });
+    }
     if (msg.action === 'invite') {
       const to = typeof msg.to === 'string' ? msg.to : null;
       if (!to || to === user.id) return send(ws, { t: 'error', error: 'Destinataire invalide.' });
@@ -633,6 +651,10 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       if (!(await presenceStore.isOnline(c.from))) {
         await dropChallenge(id, c.from, c.to);
         return send(ws, { t: 'error', error: 'Votre ami s’est déconnecté.' });
+      }
+      if (await suspensionOf(c.from)) {
+        await dropChallenge(id, c.from, c.to);
+        return send(ws, { t: 'error', error: 'Ce joueur ne peut plus jouer en ligne pour le moment.' });
       }
       await dropChallenge(id, c.from, c.to);
       await startMatch({ userId: c.from, name: c.fromName }, { userId: c.to, name: user.username || 'Joueur' }, { variant: c.variant, rated: c.rated });
@@ -690,7 +712,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     if (pace !== 'ok') return refuse(pace);
     const prefs = await chat.prefs(user.id, peer.peerId);
     if (!prefs.senderEnabled) return refuse('disabled');
-    if (prefs.mutedUntil) {
+    if (prefs.muted) {
       return send(ws, { t: 'chatRefused', reason: 'muted', mutedUntil: prefs.mutedUntil, error: CHAT_REFUSALS.muted });
     }
     const base = { sessionId: peer.sessionId, senderId: user.id, recipientId: peer.peerId, body: check.text };

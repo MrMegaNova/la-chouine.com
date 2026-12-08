@@ -5,19 +5,21 @@
 // tests n'ouvrent pas de connexion à la base.
 
 const { query: defaultQuery } = require('../db');
+const { activeSanctions } = require('./moderation');
 
 const CHAT_RETENTION_DAYS = 30;
 const HISTORY_LIMIT = 50;
 
 /**
- * Préférences utiles à l'envoi : chat activé chez l'expéditeur et chez le
- * destinataire.
+ * Ce qui décide de l'envoi : chat activé chez l'expéditeur et chez le
+ * destinataire, chat de l'expéditeur coupé par l'administrateur.
  */
 async function prefs(senderId, recipientId, query = defaultQuery) {
   const { rows } = await query(
     `SELECT id, chat_enabled FROM users WHERE id = ANY($1::uuid[])`, [[senderId, recipientId]]);
   const enabled = (id) => rows.find(r => r.id === id)?.chat_enabled === true;
-  return { senderEnabled: enabled(senderId), recipientEnabled: enabled(recipientId) };
+  const { muted, mutedUntil } = await activeSanctions(senderId, query);
+  return { senderEnabled: enabled(senderId), recipientEnabled: enabled(recipientId), muted, mutedUntil };
 }
 
 /** Enregistre un message (transmis ou refusé). */
@@ -40,10 +42,16 @@ async function history(sessionId, userId, query = defaultQuery) {
   return rows.map(r => ({ id: String(r.id), mine: r.sender_id === userId, text: r.body, at: r.created_at.getTime() }));
 }
 
-/** Efface les messages plus anciens que la durée de conservation. */
+/**
+ * Efface les messages plus anciens que la durée de conservation, sauf ceux d'une
+ * partie dont un signalement est encore ouvert : gardés jusqu'à la décision.
+ */
 async function purgeOldMessages(query = defaultQuery) {
-  const { rowCount } = await query(
-    `DELETE FROM chat_messages WHERE created_at < NOW() - make_interval(days => $1)`, [CHAT_RETENTION_DAYS]);
+  const { rowCount } = await query(`
+    DELETE FROM chat_messages m
+    WHERE m.created_at < NOW() - make_interval(days => $1)
+      AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.session_id = m.session_id AND r.status = 'open')`,
+  [CHAT_RETENTION_DAYS]);
   return rowCount;
 }
 
