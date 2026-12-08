@@ -84,7 +84,32 @@ export interface MeResponse {
   tournamentEmails?: boolean;  // rappels par email des tournois (#345)
   tournamentAnnouncements?: boolean;  // annonce par email de chaque nouveau tournoi
   chatEnabled?: boolean;       // chat en partie en ligne (#360)
+  moderation?: Moderation;     // sanctions en cours et notifications (#360)
 }
+
+// ─── Modération (#360) ───────────────────────────────────────────────────────
+
+export type SanctionKind = 'warning' | 'mute' | 'suspend';
+export interface SanctionNotice {
+  id: string;
+  kind: SanctionKind;
+  endsAt: string | null;       // null : définitif (sans objet pour un avertissement)
+  message: string | null;
+  createdAt: string;
+}
+export interface Moderation {
+  suspended: boolean;
+  suspendedUntil: number | null;
+  muted: boolean;
+  mutedUntil: number | null;
+  notices: SanctionNotice[];
+}
+export type ReportReason = 'insultes' | 'harcelement' | 'triche' | 'abandon' | 'autre';
+
+export const reportsApi = {
+  create: (input: { reason: ReportReason; comment: string }, token: string) =>
+    apiCall<{ id: string; error?: string }>('POST', '/reports', input, token),
+};
 
 // ─── Connexion avec Google, Facebook ou Apple ────────────────────────────────
 
@@ -161,6 +186,8 @@ export const invitationsApi = {
 };
 
 export const usersApi = {
+  sanctionSeen: (id: string, token: string) =>
+    apiCall<{ ok: boolean; error?: string }>('POST', `/users/me/sanctions/${encodeURIComponent(id)}/seen`, undefined, token),
   setPreferences: (prefs: { tournamentEmails?: boolean; tournamentAnnouncements?: boolean; chatEnabled?: boolean }, token: string) =>
     apiCall<{ tournamentEmails: boolean; tournamentAnnouncements: boolean; chatEnabled: boolean; error?: string }>('PUT', '/users/me/preferences', prefs, token),
 
@@ -369,6 +396,53 @@ export interface AdminPlayerSheet {
     endReason: 'normal' | 'abandon' | 'timeout' | null; minutes: number;
     won: boolean | null; score: number | null; ratingDelta: number | null; opponents: string | null;
   }>;
+  record: PlayerRecord;
+}
+
+// Comportement en ligne d'un joueur, pour la modération (#360).
+export interface AdminSanction {
+  id: string;
+  kind: SanctionKind;
+  endsAt: string | null;
+  message: string | null;
+  reportId: string | null;
+  createdAt: string;
+  revokedAt: string | null;
+  active: boolean;
+}
+export interface PlayerRecord {
+  onlineGames: number;
+  abandons: number;
+  timeouts: number;
+  chatMessages: number;
+  refusedMessages: number;
+  reportsReceived: number;
+  sanctions: AdminSanction[];
+}
+export type ReportDecision = 'warning' | 'mute' | 'suspend' | 'dismiss';
+export type SanctionDuration = '24h' | '7d' | '30d' | 'permanent';
+interface UserRef { id: string; username: string }
+export interface AdminReportItem {
+  id: string;
+  reason: ReportReason;
+  comment: string | null;
+  status: 'open' | 'closed';
+  decision: ReportDecision | null;
+  createdAt: string;
+  decidedAt: string | null;
+  reported: UserRef;
+  reporter: UserRef | null;
+}
+export interface AdminReportDetail extends AdminReportItem {
+  decidedBy: string | null;
+  game: {
+    id: string; variant: 'classic' | 'mondoubleau'; rated: boolean; tournament: boolean;
+    startedAt: string; endedAt: string | null; endReason: 'normal' | 'abandon' | 'timeout' | null;
+    players: Array<{ userId: string | null; username: string; score: number | null; won: boolean | null }>;
+  } | null;
+  messages: Array<{ id: string; senderId: string; username: string; text: string; refused: 'insult' | 'link' | 'contact' | null; at: string }>;
+  record: PlayerRecord;
+  otherReports: Array<{ id: string; reason: ReportReason; status: 'open' | 'closed'; decision: ReportDecision | null; createdAt: string; reporter: string | null }>;
 }
 
 export const adminApi = {
@@ -383,6 +457,16 @@ export const adminApi = {
   },
   player: (id: string, days: number, token: string) =>
     apiCall<AdminPlayerSheet & { error?: string }>('GET', `/admin/players/${encodeURIComponent(id)}?days=${days}`, undefined, token),
+  // Modération (#360)
+  reports: (status: 'open' | 'closed', token: string) =>
+    apiCall<{ status: string; counts: { open: number; closed: number }; reports: AdminReportItem[]; error?: string }>(
+      'GET', `/admin/reports?status=${status}`, undefined, token),
+  report: (id: string, token: string) =>
+    apiCall<AdminReportDetail & { error?: string }>('GET', `/admin/reports/${encodeURIComponent(id)}`, undefined, token),
+  decide: (id: string, input: { action: ReportDecision; duration?: SanctionDuration; message?: string }, token: string) =>
+    apiCall<{ ok: boolean; error?: string }>('POST', `/admin/reports/${encodeURIComponent(id)}/decision`, input, token),
+  revokeSanction: (id: string, token: string) =>
+    apiCall<{ error?: string }>('POST', `/admin/sanctions/${encodeURIComponent(id)}/revoke`, undefined, token),
 };
 
 // ─── Tournois (#345) ──────────────────────────────────────────────────────────

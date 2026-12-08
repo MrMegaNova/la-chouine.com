@@ -446,6 +446,9 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
               expiresAt: (msg.expiresAt as number) ?? Date.now() + 60000,
             },
           });
+        } else if (msg.kind === 'sanction') {
+          // Décision de modération (#360) : le profil relu affiche la notification.
+          useAuthStore.getState().refreshUser();
         } else if (msg.kind === 'challengeCancelled') {
           const inc = get().incomingChallenge;
           if (inc && inc.challengeId === msg.challengeId) {

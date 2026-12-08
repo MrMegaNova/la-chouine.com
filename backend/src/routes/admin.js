@@ -10,6 +10,9 @@ const geo = require('../services/geo');
 const { IP_RETENTION_DAYS } = require('../services/visits');
 const config = require('../config');
 const tournaments = require('../services/tournaments');
+const moderation = require('../services/moderation');
+const notifier = require('../realtime/notifier');
+const matchmakingStore = require('../realtime/matchmakingStore');
 
 // Démarrage du processus : date du dernier déploiement du serveur.
 const STARTED_AT = new Date().toISOString();
@@ -441,6 +444,8 @@ router.get('/players/:id', async (req, res) => {
         ratingDelta: r.rating_before !== null && r.rating_after !== null ? r.rating_after - r.rating_before : null,
         opponents: r.opponents,
       })),
+      // Modération (#360) : comportement en ligne, signalements, sanctions.
+      record: await moderation.playerRecord(u.id, query),
     });
   } catch (err) {
     req.log.error({ err }, 'GET /admin/players/:id');
@@ -495,6 +500,67 @@ router.post('/tournaments/:id/cancel', async (req, res) => {
     res.status(204).end();
   } catch (err) {
     req.log.error({ err }, 'POST /admin/tournaments/:id/cancel');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// ─── Signalements et sanctions (#360) ─────────────────────────────────────────
+
+const ID_RE = /^\d{1,18}$/;
+
+router.get('/reports', async (req, res) => {
+  const status = req.query.status === 'closed' ? 'closed' : 'open';
+  try {
+    res.json({ status, ...(await moderation.listReports(status, query)) });
+  } catch (err) {
+    req.log.error({ err }, 'GET /admin/reports');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+router.get('/reports/:id', async (req, res) => {
+  if (!ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Signalement introuvable.' });
+  try {
+    const report = await moderation.reportDetail(req.params.id, query);
+    if (!report) return res.status(404).json({ error: 'Signalement introuvable.' });
+    res.json(report);
+  } catch (err) {
+    req.log.error({ err }, 'GET /admin/reports/:id');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// Décision : { action: warning|mute|suspend|dismiss, duration: 24h|7d|30d|permanent, message }
+router.post('/reports/:id/decision', async (req, res) => {
+  if (!ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Signalement introuvable.' });
+  try {
+    const { userId, sanction } = await moderation.decide(req.params.id, {
+      action: req.body?.action, duration: req.body?.duration, message: req.body?.message, adminId: req.user.id,
+    });
+    if (sanction) {
+      // Suspendu : sort de la file d'attente s'il y était.
+      if (sanction.kind === 'suspend') await matchmakingStore.leave(userId).catch(() => {});
+      // Le joueur en ligne relit son profil et voit la notification tout de suite.
+      notifier.notifyUser(userId, { kind: 'sanction' });
+    }
+    req.log.info({ reportId: req.params.id, action: req.body?.action }, 'signalement traité');
+    res.json({ ok: true, sanction });
+  } catch (err) {
+    if (err instanceof moderation.ModerationError) return res.status(err.status).json({ error: err.message });
+    req.log.error({ err }, 'POST /admin/reports/:id/decision');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+router.post('/sanctions/:id/revoke', async (req, res) => {
+  if (!ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Sanction introuvable.' });
+  try {
+    const userId = await moderation.revokeSanction(req.params.id, query);
+    if (!userId) return res.status(409).json({ error: 'Sanction introuvable ou déjà levée.' });
+    notifier.notifyUser(userId, { kind: 'sanction' });
+    res.status(204).end();
+  } catch (err) {
+    req.log.error({ err }, 'POST /admin/sanctions/:id/revoke');
     res.status(500).json({ error: 'Erreur interne.' });
   }
 });

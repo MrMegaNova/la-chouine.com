@@ -148,7 +148,10 @@ function memoryChat({ disabled = [], muted = {} } = {}) {
   const rows = [];
   return {
     rows,
-    prefs: async (s, r) => ({ senderEnabled: !disabled.includes(s), recipientEnabled: !disabled.includes(r), mutedUntil: muted[s] ?? null }),
+    prefs: async (s, r) => ({
+      senderEnabled: !disabled.includes(s), recipientEnabled: !disabled.includes(r),
+      muted: Object.hasOwn(muted, s), mutedUntil: muted[s] ?? null,
+    }),
     record: async (m) => { rows.push(m); return { id: String(rows.length), at: Date.now() }; },
     history: async (sessionId, userId) => rows
       .filter(m => m.sessionId === sessionId && !m.refused)
@@ -156,11 +159,11 @@ function memoryChat({ disabled = [], muted = {} } = {}) {
   };
 }
 
-async function chatPair(t, chat, ids = ['c1', 'c2', 'c3']) {
+async function chatPair(t, chat, ids = ['c1', 'c2', 'c3'], suspensionOf = async () => null) {
   const redis = useMockRedis(6); await flush(redis); await bus.stop();
   const server = http.createServer();
   const handle = await attachWebSocketServer(server, {
-    tickMs: 15, getRating: () => Promise.resolve(1500), onMatchComplete: () => {}, chat,
+    tickMs: 15, getRating: () => Promise.resolve(1500), onMatchComplete: () => {}, chat, suspensionOf,
   });
   await new Promise(r => server.listen(0, r));
   const port = server.address().port;
@@ -243,4 +246,28 @@ test('chat WS : historique renvoyé à la reconnexion (#360)', async (t) => {
   await delay(80);
   const hist = again.msgs.find(m => m.t === 'chatHistory');
   assert.deepEqual(hist.messages.map(m => [m.text, m.mine]), [['Bonne partie', false]]);
+});
+
+test('suspension WS : ni file, ni défi pour un compte suspendu (#360)', async (t) => {
+  const redis = useMockRedis(6); await flush(redis); await bus.stop();
+  const server = http.createServer();
+  const handle = await attachWebSocketServer(server, {
+    tickMs: 15, getRating: () => Promise.resolve(1500), onMatchComplete: () => {},
+    areFriends: async () => true,
+    suspensionOf: async (id) => (id === 's1' ? 'Votre compte est suspendu.' : null),
+  });
+  await new Promise(r => server.listen(0, r));
+  const port = server.address().port;
+  t.after(async () => { handle.stop(); server.close(); await closeRedis(); });
+  const ws = new WebSocket(`ws://localhost:${port}/ws?token=${signToken({ id: 's1', username: 'Sus' })}`);
+  const msgs = [];
+  ws.on('message', d => msgs.push(JSON.parse(d.toString())));
+  t.after(() => ws.close());
+  await once(ws, 'open');
+  ws.send(JSON.stringify({ t: 'queue', action: 'join', variant: 'classic' }));
+  ws.send(JSON.stringify({ t: 'challenge', action: 'invite', to: 's2', variant: 'classic' }));
+  await delay(80);
+  const errors = msgs.filter(m => m.t === 'error' && m.code === 'SUSPENDED');
+  assert.equal(errors.length, 2);
+  assert.ok(!msgs.some(m => m.t === 'queue' && m.status === 'searching'));
 });

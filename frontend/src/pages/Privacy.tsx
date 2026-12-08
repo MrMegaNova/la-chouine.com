@@ -45,6 +45,16 @@ export default function Privacy() {
           effacés automatiquement, et supprimés avec votre compte. Vous pouvez désactiver le
           chat dans votre <Link to="/profil" style={LINK}>profil</Link>.
         </p>
+        <p style={P}>
+          Vous pouvez signaler votre adversaire pendant la partie ou juste après. Le
+          signalement (motif, précisions, auteur, joueur et partie concernés) est examiné par
+          l'administrateur seul, avec les messages de la partie et le comportement en ligne du
+          joueur signalé (parties, abandons, messages refusés). Les messages d'une partie
+          signalée sont gardés jusqu'à la décision, même au-delà de 30 jours. L'administrateur
+          peut avertir un joueur, lui couper le chat ou suspendre son jeu en ligne pour une
+          durée donnée ; le joueur en est informé à sa connexion. Signalements et sanctions
+          sont conservés tant que le compte existe.
+        </p>
 
         <h2 style={H}>Connexion avec Google, Facebook ou Apple</h2>
         <p style={P}>

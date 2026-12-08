@@ -390,6 +390,76 @@
   margin-bottom: 14px;
   background: rgba(8, 23, 16, 0.45);
 }
+// Signalements et sanctions (#360).
+.admin-reports {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+  @media (max-width: 860px) { grid-template-columns: minmax(0, 1fr); }
+}
+.admin-report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 640px;
+  overflow-y: auto;
+  button {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--cream);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    span { font-size: var(--fs-small); color: var(--cream-2); }
+    &:hover { border-color: rgba(201, 161, 74, 0.6); }
+    &.is-current { border-color: var(--gold); background: rgba(201, 161, 74, 0.12); }
+  }
+}
+.admin-report { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.admin-report-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
+  gap: 16px;
+  @media (max-width: 1100px) { grid-template-columns: minmax(0, 1fr); }
+}
+.admin-chat {
+  max-height: 360px;
+  overflow-y: auto;
+  font-size: 15px;
+  p { margin: 0 0 6px; overflow-wrap: anywhere; }
+}
+.admin-refused {
+  font-size: var(--fs-small);
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px dashed #b3262a;
+  color: #f0b4b4;
+}
+.admin-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: start;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: rgba(8, 23, 16, 0.45);
+  .field { margin: 0; }
+  select, textarea { width: 100%; box-sizing: border-box; }
+}
+.admin-sanctions {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 15px;
+  li { margin-bottom: 4px; }
+}
+
 .admin-heatmap {
   border-collapse: separate;
   border-spacing: 2px;

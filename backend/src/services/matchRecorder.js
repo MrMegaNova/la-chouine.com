@@ -36,16 +36,18 @@ async function recordMatch(outcome) {
     const { rows } = await client.query(
       // Début réel du match (#311), mesuré par le serveur ; à défaut (session
       // d'avant #311, valeur aberrante), durée nulle.
-      `INSERT INTO games (mode, variant, player_count, target_score, created_at, ended_at, end_reason, tournament_id)
+      `INSERT INTO games (mode, variant, player_count, target_score, created_at, ended_at, end_reason, tournament_id, session_id)
        VALUES ('online', $1, 2, $2,
                CASE WHEN $3::bigint IS NOT NULL
                          AND to_timestamp($3::bigint / 1000.0) BETWEEN NOW() - INTERVAL '1 day' AND NOW()
                     THEN to_timestamp($3::bigint / 1000.0) ELSE NOW() END,
                NOW(), $4,
-               (SELECT id FROM tournaments WHERE id = $5::uuid))
+               (SELECT id FROM tournaments WHERE id = $5::uuid),
+               $6)
        RETURNING id`,
       [variant, outcome.target || 3, Number.isFinite(outcome.startedAt) ? Math.round(outcome.startedAt) : null,
-        END_REASONS.has(outcome.endReason) ? outcome.endReason : 'normal', outcome.tournamentId || null]
+        END_REASONS.has(outcome.endReason) ? outcome.endReason : 'normal', outcome.tournamentId || null,
+        outcome.sessionId || null] // signalements (#360)
     );
     const gameId = rows[0].id;
 

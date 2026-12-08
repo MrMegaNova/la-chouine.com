@@ -4,6 +4,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { query } = require('../db');
 const { requireAuth, signToken } = require('../middleware/auth');
+const moderation = require('../services/moderation');
 const { deleteAccountLimiter, changePasswordLimiter } = require('../middleware/rateLimiter');
 const accountRemoval = require('../realtime/accountRemoval');
 const { validatePassword } = require('../services/passwordPolicy');
@@ -54,9 +55,25 @@ router.get('/me', requireAuth, async (req, res) => {
         mondoubleau: Number(u.rating_mondoubleau),
       },
       achievements: await listAchievements(query, u.id), // badges débloqués (#217)
+      // Sanctions en cours et notifications non lues (#360).
+      moderation: await moderation.moderationFor(u.id, query),
     });
   } catch (err) {
     req.log.error({ err }, 'GET /users/me');
+    res.status(500).json({ error: 'Erreur interne.' });
+  }
+});
+
+// ─── POST /api/users/me/sanctions/:id/seen ─────────────────────────────────────
+// Le joueur a lu la notification d'une sanction (#360).
+
+router.post('/me/sanctions/:id/seen', requireAuth, async (req, res) => {
+  if (!/^\d{1,18}$/.test(req.params.id)) return res.status(404).json({ error: 'Sanction introuvable.' });
+  try {
+    await moderation.markSeen(req.user.id, req.params.id, query);
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, 'POST /users/me/sanctions/:id/seen');
     res.status(500).json({ error: 'Erreur interne.' });
   }
 });

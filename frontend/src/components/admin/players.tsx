@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { adminApi, type AdminPlayerSheet, type AdminPlayers, type GameKind, type PlayerSort } from '@/api/client';
 import { BarChart } from './charts';
 import { formatDuration } from './scale';
+import { ModerationRecord } from './reports';
 
 // Statistiques par joueur du tableau de bord (#346) : tableau trié et paginé
 // côté serveur, et fiche d'un joueur.
@@ -131,6 +132,7 @@ const plural = (n: number) => `${fmt(n)} joueur${n > 1 ? 's' : ''}`;
 function PlayerSheet({ id, days, token, onClose }: { id: string; days: number; token: string; onClose: () => void }) {
   const [data, setData] = useState<AdminPlayerSheet | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -139,7 +141,7 @@ function PlayerSheet({ id, days, token, onClose }: { id: string; days: number; t
       if (ok) { setData(body); setError(null); } else setError(body.error ?? 'Chargement impossible.');
     });
     return () => { active = false; };
-  }, [id, days, token]);
+  }, [id, days, token, reload]);
 
   const shown = data?.player.id === id ? data : null;
   const totalMinutes = shown?.daily.reduce((s, d) => s + d.minutes, 0) ?? 0;
@@ -162,6 +164,8 @@ function PlayerSheet({ id, days, token, onClose }: { id: string; days: number; t
           <BarChart title="Temps de jeu par jour" unit="min" days={shown.daily.map(d => d.day)} series={[
             { key: 'minutes', label: 'Minutes', values: shown.daily.map(d => d.minutes) },
           ]} />
+          <h4 className="admin-chart-title" style={{ fontSize: 17, marginTop: 12 }}>Modération</h4>
+          <ModerationRecord record={shown.record} token={token} onChange={() => setReload(n => n + 1)} />
           <h4 className="admin-chart-title" style={{ fontSize: 17, marginTop: 12 }}>Dernières parties</h4>
           {shown.recentGames.length === 0 ? <p style={{ fontSize: 14, color: MUTED }}>Aucune partie.</p> : (
             <div style={{ overflow: 'auto', maxHeight: 320 }}>

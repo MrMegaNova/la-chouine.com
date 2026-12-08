@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
+import { reportsApi } from '@/api/client';
 import { useOnlineStore } from '@/store/onlineStore';
 import { GameTable, type GameController } from './GameTable';
 import { playSound } from '@/sound/sounds';
@@ -86,6 +87,11 @@ export function OnlinePvP() {
       open: o.chatOpen,
       setOpen: o.setChatOpen,
       send: o.sendChat,
+      report: async (reason, comment) => {
+        if (!token) return 'Connectez-vous pour signaler.';
+        const { ok, data } = await reportsApi.create({ reason, comment }, token);
+        return ok ? null : (data.error ?? 'Signalement impossible.');
+      },
     },
   };
 
