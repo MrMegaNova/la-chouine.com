@@ -97,7 +97,7 @@ export function RetentionTable({ weeks }: { weeks: RetentionWeek[] }) {
   );
 }
 
-function Shares({ rows }: { rows: Array<{ label: string; n: number }> }) {
+export function Shares({ rows }: { rows: Array<{ label: string; n: number }> }) {
   const total = rows.reduce((s, r) => s + r.n, 0);
   return (
     <table className="admin-table">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { authApi } from '@/api/client';
@@ -6,6 +6,7 @@ import { EyeToggle, PasswordChecklist } from '@/components/auth/password';
 import { invitePath, isInviteCode } from '@/invitation';
 import { pendingGuestMatches } from '@/game/guestMatches';
 import { SocialLogin } from '@/components/auth/SocialLogin';
+import { trackEvent } from '@/analytics/journey';
 
 type Tab = 'login' | 'register' | 'forgot';
 
@@ -15,6 +16,8 @@ export default function Login() {
   const rawInvitation = params.get('invitation');
   const invitation = rawInvitation && isInviteCode(rawInvitation) ? rawInvitation : undefined;
   const [tab, setTab] = useState<Tab>(params.get('onglet') === 'inscription' ? 'register' : 'login');
+  // Parcours (#368) : formulaire d'inscription ouvert.
+  useEffect(() => { if (tab === 'register') trackEvent('signup_start'); }, [tab]);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -63,6 +66,7 @@ export default function Login() {
     const err = await store.register(username.trim(), email.trim(), password, website, invitation);
     setLoading(false);
     if (err) { setError(err); return; }
+    trackEvent('signup_done', { method: 'email' });
     // L'invitation est enregistrée : la connexion suivante n'a plus à y revenir.
     if (invitation) setParams({}, { replace: true });
     setSuccess('Compte créé ! Vérifiez vos emails, y compris vos spams, pour activer votre compte.');

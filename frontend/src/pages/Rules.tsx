@@ -2,7 +2,9 @@
 // Proust, éditée par l'association de sauvegarde du château de Lavardin
 // (regles_chouine.pdf à la racine du dépôt).
 
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { trackEvent } from '@/analytics/journey';
 import { RuleDemo } from '@/components/rules/RuleDemo';
 import { DEMO_OBLIGATIONS, DEMO_PIOCHE, DEMO_SEPT } from '@/components/rules/demos';
 
@@ -16,6 +18,7 @@ function Ex({ title, children }: { title?: string; children: React.ReactNode }) 
 }
 
 export default function Rules() {
+  useEffect(() => { trackEvent('rules_open', { where: 'page' }); }, []); // parcours (#368)
   return (
     <div className="wrap" style={{ paddingTop: 36, paddingBottom: 60 }}>
       <h1 className="section-title">Les règles de la Chouine</h1>
