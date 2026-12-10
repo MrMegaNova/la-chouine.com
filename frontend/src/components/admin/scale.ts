@@ -33,3 +33,11 @@ export function heatAlpha(value: number, max: number): number {
   if (value <= 0 || max <= 0) return 0;
   return Math.round((0.15 + 0.85 * Math.min(1, value / max)) * 100) / 100;
 }
+
+/** Durée courte lisible (#368) : « 45 s », « 2 min 05 », « 1 h 02 ». */
+export function formatSeconds(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`;
+  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
+}

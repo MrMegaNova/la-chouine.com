@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, heatAlpha, niceMax, percent, shortDay } from './scale';
+import { formatDuration, formatSeconds, heatAlpha, niceMax, percent, shortDay } from './scale';
+
+describe('durée courte (#368)', () => {
+  it('secondes, minutes, heures', () => {
+    expect(formatSeconds(0)).toBe('0 s');
+    expect(formatSeconds(44.6)).toBe('45 s');
+    expect(formatSeconds(125)).toBe('2 min 05');
+    expect(formatSeconds(3720)).toBe('1 h 02');
+    expect(formatSeconds(-5)).toBe('0 s');
+  });
+});
 
 describe('échelles du tableau de bord (#311)', () => {
   it('arrondit le haut de l’axe', () => {

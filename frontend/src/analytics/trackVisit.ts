@@ -2,15 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { visitsApi } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { nextPage, PageTimer, sendDuration, trackingRefused } from './journey';
 
-/**
- * Le visiteur refuse-t-il la mesure d'audience ? Réglage « Ne pas me suivre »
- * ou Global Privacy Control du navigateur (annoncé sur la page Confidentialité).
- */
-export function trackingRefused(nav: Navigator = navigator): boolean {
-  const n = nav as Navigator & { globalPrivacyControl?: boolean; msDoNotTrack?: string };
-  return n.globalPrivacyControl === true || n.doNotTrack === '1' || n.msDoNotTrack === '1';
-}
+export { trackingRefused };
 
 const SOURCE_PARAMS = ['src', 'utm_source'];
 
@@ -38,10 +32,15 @@ export function withoutCampaign(href: string): string | null {
   return url.pathname + url.search + url.hash;
 }
 
-/** Envoie une page vue à chaque changement de page (#311). */
+/**
+ * Envoie une page vue à chaque changement de page (#311), avec l'identifiant
+ * de la visite et le rang de la page, puis le temps passé dessus en la
+ * quittant (#368).
+ */
 export function useVisitTracking() {
   const { pathname, search } = useLocation();
   const first = useRef(true);
+  const timer = useRef<PageTimer | null>(null);
 
   useEffect(() => {
     if (trackingRefused()) return;
@@ -50,9 +49,30 @@ export function useVisitTracking() {
     // Site d'origine et campagne : seulement pour la première page de la visite.
     const referrer = isFirst ? document.referrer || undefined : undefined;
     const source = isFirst ? campaignSource(search) : undefined;
-    visitsApi.track({ path: pathname, referrer, source }, useAuthStore.getState().token);
+    const visit = nextPage();
+    visitsApi.track({ path: pathname, referrer, source, visitId: visit.id, seq: visit.seq }, useAuthStore.getState().token);
+    const page = new PageTimer(visit, document.visibilityState === 'visible', sendDuration);
+    timer.current = page;
+    return () => { page.stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- une page vue par chemin, pas par requête
   }, [pathname]);
+
+  // Onglet masqué ou quitté : le temps passé est envoyé tout de suite, car la
+  // page peut ne jamais revenir (fermeture, appli mobile tuée).
+  useEffect(() => {
+    if (trackingRefused()) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') timer.current?.hide();
+      else timer.current?.show();
+    };
+    const onPageHide = () => timer.current?.hide();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   // Retire `?src=` de l'adresse, même si la mesure est refusée.
   useEffect(() => {

@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 vi.mock('@/api/client', () => ({
   adminApi: {
-    reports: vi.fn(), overview: vi.fn(), playersStats: vi.fn(), gamesStats: vi.fn(), audience: vi.fn(),
+    reports: vi.fn(), overview: vi.fn(), playersStats: vi.fn(), gamesStats: vi.fn(), audience: vi.fn(), journeys: vi.fn(),
     site: vi.fn(), sanctions: vi.fn(), players: vi.fn(), saveBanner: vi.fn(),
   },
   tournamentsApi: { adminList: vi.fn(async () => ({ ok: true, status: 200, data: { tournaments: [] } })) },
@@ -90,6 +90,44 @@ describe('<Admin> en onglets', () => {
     renderAt('/admin/nimporte');
     expect(await screen.findByText('2 signalements ouverts', { selector: 'b' })).toBeInTheDocument();
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/admin$/);
+  });
+
+  it('parcours : entonnoir, sorties, abandons et file d’attente (#368)', async () => {
+    mocked(adminApi.journeys).mockResolvedValue(ok({
+      days: 30, generatedAt: '2026-12-10T12:00:00Z', eventRetentionDays: 395,
+      totals: { visits: 200, tracked: 150, bounces: 80, pages: 420, medianMs: 125_000 },
+      funnel: { visits: 150, played: 60, finished: 30, replayed: 15, signup: 6, online: 3 },
+      entries: [{ label: '/', visits: 120, bounces: 70 }],
+      exits: [{ label: '/regles', exits: 40, views: 50 }],
+      pageTimes: [{ label: '/jouer', views: 70, medianMs: 300_000 }],
+      devices: [{ label: 'mobile', visits: 120, bounces: 60, played: 30, signups: 2 }],
+      origins: [{ label: '« affiche »', visits: 20, bounces: 5, played: 12, signups: 3 }],
+      events: {
+        games: [{ mode: 'ai', difficulty: 'normal', started: 60, finished: 30, quit: 10, left: 12, abandonMedianS: 95 }],
+        abandonMoments: [{ label: 'Coupe', count: 4 }, { label: 'Main 1', count: 18 }],
+        queue: {
+          joins: 10, found: 4, left: 6, foundMedianS: 40, leftMedianS: 75,
+          leftBy: [{ how: 'cancel', count: 5 }, { how: 'leave', count: 1 }, { how: 'error', count: 0 }],
+          leftWaits: [{ label: 'moins de 30 s', count: 1 }, { label: '1 à 2 min', count: 5 }],
+        },
+        homeClicks: [{ label: 'quick', count: 50 }],
+        rulesOpens: [{ label: 'game', count: 9 }],
+        signups: { started: 20, done: [{ label: 'google', count: 4 }] },
+        errors: [{ label: 'x is undefined', count: 3, last: '2026-12-09T10:00:00Z' }],
+      },
+    }));
+    renderAt('/admin/parcours?jours=7');
+    expect(await screen.findByText('Entonnoir des visites')).toBeInTheDocument();
+    expect(adminApi.journeys).toHaveBeenCalledWith(7, 'tok');
+    expect(screen.getByRole('link', { name: 'Parcours' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByText('Rebond')[0].closest('.admin-tile')).toHaveTextContent('Rebond40 %'); // 80 / 200
+    expect(screen.getByText('2 min 05')).toBeInTheDocument(); // durée médiane
+    expect(screen.getByText('/regles').closest('tr')).toHaveTextContent('/regles405080 %');
+    expect(screen.getByText(/50 visites datent d’avant le suivi des parcours/)).toBeInTheDocument();
+    expect(screen.getByText('Contre l’ordinateur').closest('tr')).toHaveTextContent('Contre l’ordinateur · Confirmé6030 (50 %)10121 min 35');
+    expect(screen.getByText(/10 recherches · 4 adversaires trouvés \(40 %\)/)).toBeInTheDocument();
+    expect(screen.getByText(/comptes créés : 4 \(Google\)/)).toBeInTheDocument();
+    expect(screen.getByText('x is undefined')).toBeInTheDocument();
   });
 
   it('compte sans droit : message, aucun appel', () => {

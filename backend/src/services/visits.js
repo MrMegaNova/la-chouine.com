@@ -64,16 +64,50 @@ function cleanSource(raw) {
   return /^[a-z0-9_-]{1,40}$/.test(source) ? source : null;
 }
 
-async function recordVisit(query, { ip, userAgent, path, referrer, source, userId }, now = new Date()) {
+/** Identifiant de visite (#368), tiré par le navigateur : 16 caractères hexadécimaux. */
+function cleanVisitId(raw) {
+  return typeof raw === 'string' && /^[0-9a-f]{16}$/.test(raw) ? raw : null;
+}
+
+/** Rang de la page dans la visite (#368). */
+function cleanSeq(raw) {
+  return Number.isInteger(raw) && raw >= 0 && raw <= 9999 ? raw : null;
+}
+
+// Temps passé sur une page (#368) : au-delà, l'onglet a sans doute été oublié.
+const MAX_PAGE_MS = 6 * 3600 * 1000;
+
+async function recordVisit(query, { ip, userAgent, path, referrer, source, userId, visitId, seq }, now = new Date()) {
   const day = now.toISOString().slice(0, 10);
   const where = await geo.locate(ip);
+  const id = cleanVisitId(visitId);
   await query(
-    `INSERT INTO visits (created_at, path, referrer_host, device, ip, country, region, city, visitor_key, source, user_id)
+    `INSERT INTO visits (created_at, path, referrer_host, device, ip, country, region, city, visitor_key, source,
+                         user_id, visit_id, seq)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-             (SELECT id FROM users WHERE id = $11::uuid))`,
+             (SELECT id FROM users WHERE id = $11::uuid), $12, $13)`,
     [now, path, referrerHost(referrer), deviceOf(userAgent), ip || null,
-      where.country, where.region, where.city, visitorKey(ip, userAgent, day), cleanSource(source), userId ?? null]
+      where.country, where.region, where.city, visitorKey(ip, userAgent, day), cleanSource(source), userId ?? null,
+      id, id ? cleanSeq(seq) : null]
   );
+}
+
+/**
+ * Temps passé sur une page, envoyé quand le visiteur la quitte (#368). Il peut
+ * arriver plusieurs fois (onglet masqué puis rouvert) : on garde le plus grand.
+ * Seules les pages vues depuis moins d'un jour sont mises à jour.
+ */
+async function recordDuration(query, { visitId, seq, durationMs }) {
+  const id = cleanVisitId(visitId);
+  const rank = cleanSeq(seq);
+  if (!id || rank === null || !Number.isFinite(durationMs) || durationMs < 0) return false;
+  const ms = Math.min(Math.round(durationMs), MAX_PAGE_MS);
+  const { rowCount } = await query(
+    `UPDATE visits SET duration_ms = GREATEST(COALESCE(duration_ms, 0), $3)
+     WHERE visit_id = $1 AND seq = $2 AND created_at > NOW() - INTERVAL '1 day'`,
+    [id, rank, ms]
+  );
+  return rowCount > 0;
 }
 
 /** Efface les IP plus anciennes que la durée de conservation. */
@@ -87,5 +121,6 @@ async function purgeOldIps(query) {
 }
 
 module.exports = {
-  IP_RETENTION_DAYS, isBot, deviceOf, visitorKey, cleanPath, cleanSource, referrerHost, recordVisit, purgeOldIps,
+  IP_RETENTION_DAYS, MAX_PAGE_MS, isBot, deviceOf, visitorKey, cleanPath, cleanSource, cleanVisitId, cleanSeq,
+  referrerHost, recordVisit, recordDuration, purgeOldIps,
 };

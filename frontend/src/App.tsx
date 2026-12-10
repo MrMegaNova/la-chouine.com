@@ -27,6 +27,7 @@ import Tournaments from '@/pages/Tournaments';
 import Tournament from '@/pages/Tournament';
 import { usePageMeta } from '@/seo/usePageMeta';
 import { useVisitTracking } from '@/analytics/trackVisit';
+import { useJourneyEvents } from '@/analytics/gameEvents';
 import { applyPendingUpdate } from '@/pwa/serviceWorker';
 import { unlockAudio } from '@/sound/sounds';
 import { flushGuestMatches } from '@/game/guestMatches';
@@ -88,6 +89,7 @@ export default function App() {
   const location = useLocation();
   usePageMeta(location.pathname);
   useVisitTracking(); // mesure d'audience (#311)
+  useJourneyEvents(); // parcours : actions de jeu et erreurs (#368)
   const standalonePage = location.pathname.startsWith('/joueur/') || location.pathname.startsWith('/invitation/')
     || location.pathname.startsWith('/i/');
 

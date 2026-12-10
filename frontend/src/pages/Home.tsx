@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PlayingCard } from '@/components/game/PlayingCard';
 import { OnlineCta } from '@/components/online/OnlineCta';
+import { trackEvent } from '@/analytics/journey';
 import { TournamentBanner } from '@/components/tournaments/TournamentBanner';
 import { HomeBanner } from '@/components/HomeBanner';
 import { DEFAULT_AI_SETTINGS, useGameLauncher } from '@/hooks/useGameLauncher';
@@ -65,11 +66,11 @@ export default function Home() {
                 La Chouine se joue à deux, avec 32 cartes, des brisques à capturer et des annonces à dénicher. Affrontez l'ordinateur en quelques secondes ou créez un compte pour jouer en ligne et défier vos amis.
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 26 }}>
-                <button type="button" className="btn btn--gold btn--lg" aria-describedby="quick-play-hint" onClick={() => startAI(quick)}>
+                <button type="button" className="btn btn--gold btn--lg" aria-describedby="quick-play-hint" onClick={() => { trackEvent('home_click', { target: 'quick' }); startAI(quick); }}>
                   Jouer contre l'ordinateur
                 </button>
-                <Link to="/jouer" className="btn btn--ghost">Choisir les options</Link>
-                <Link to="/regles" className="btn btn--ghost">Apprendre les règles</Link>
+                <Link to="/jouer" className="btn btn--ghost" onClick={() => trackEvent('home_click', { target: 'options' })}>Choisir les options</Link>
+                <Link to="/regles" className="btn btn--ghost" onClick={() => trackEvent('home_click', { target: 'rules' })}>Apprendre les règles</Link>
               </div>
               <p id="quick-play-hint" className="note" style={{ marginTop: 12 }}>
                 La partie démarre aussitôt, sans inscription : à deux, variante classique, {firstGame ? 'niveau Débutant pour votre première partie' : 'niveau Confirmé'}, en 3 points.

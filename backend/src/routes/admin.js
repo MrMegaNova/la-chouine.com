@@ -12,6 +12,8 @@ const config = require('../config');
 const tournaments = require('../services/tournaments');
 const moderation = require('../services/moderation');
 const siteSettings = require('../services/siteSettings');
+const { journeyStats } = require('../services/journeys');
+const { EVENT_RETENTION_DAYS } = require('../services/siteEvents');
 const notifier = require('../realtime/notifier');
 const matchmakingStore = require('../realtime/matchmakingStore');
 
@@ -366,6 +368,12 @@ router.get('/stats/audience', handle('stats/audience', async (req) => {
     visitStats(days), recentVisits(), geo.sourceName().catch(() => null),
   ]);
   return { ...stamp(days), ipRetentionDays: IP_RETENTION_DAYS, geoSource, visits: { ...visitData, recent } };
+}));
+
+// Parcours des visiteurs (#368) : visites, sorties, entonnoir, abandons.
+router.get('/stats/journeys', handle('stats/journeys', async (req) => {
+  const days = parseDays(req.query.days);
+  return { ...stamp(days), eventRetentionDays: EVENT_RETENTION_DAYS, ...(await journeyStats(query, days)) };
 }));
 
 router.get('/site', handle('site', async () => {

@@ -6,6 +6,7 @@ import { OverviewTab } from '@/components/admin/overview';
 import { AudienceTab, GamesTab, PlayersTab, SiteTab } from '@/components/admin/tabs';
 import { TournamentsAdmin } from '@/components/admin/tournaments';
 import { ReportsAdmin } from '@/components/admin/reports';
+import { JourneysTab } from '@/components/admin/journeys';
 
 // Tableau de bord administrateur (#311), en onglets (#363). L'accès est vérifié
 // par le serveur ; cette page ne fait qu'afficher ses réponses (403 → message).
@@ -22,6 +23,7 @@ const ADMIN_TABS = [
   { slug: 'moderation', label: 'Modération', period: false },
   { slug: 'tournois', label: 'Tournois', period: false },
   { slug: 'audience', label: 'Audience', period: true },
+  { slug: 'parcours', label: 'Parcours', period: true },
   { slug: 'site', label: 'Site', period: false },
 ] as const;
 
@@ -107,6 +109,7 @@ export default function Admin() {
         {tab === 'moderation' && <ReportsAdmin token={token} onChange={refreshBadge} />}
         {tab === 'tournois' && <TournamentsAdmin token={token} />}
         {tab === 'audience' && <AudienceTab token={token} days={days} />}
+        {tab === 'parcours' && <JourneysTab token={token} days={days} />}
         {tab === 'site' && <SiteTab token={token} />}
       </div>
     </div>

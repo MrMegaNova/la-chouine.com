@@ -11,6 +11,7 @@ const redis = require('./redis/client');
 const { query, pool } = require('./db');
 const { createShutdown } = require('./shutdown');
 const { purgeOldIps } = require('./services/visits');
+const { purgeOldEvents } = require('./services/siteEvents');
 const { purgeOldMessages } = require('./services/chat');
 const tournaments = require('./services/tournaments');
 
@@ -55,6 +56,13 @@ let realtime = null; // serveur temps réel, arrêté avec le reste (#237)
     .catch(err => logger.error({ err }, 'visites : purge des IP échouée'));
   purgeIps();
   setInterval(purgeIps, 60 * 60 * 1000).unref();
+
+  // Actions des visiteurs (#368) : conservées 13 mois, même rythme.
+  const purgeEvents = () => purgeOldEvents(query)
+    .then(n => { if (n) logger.info({ n }, 'parcours : événements anciens effacés'); })
+    .catch(err => logger.error({ err }, 'parcours : purge des événements échouée'));
+  purgeEvents();
+  setInterval(purgeEvents, 60 * 60 * 1000).unref();
 
   // Messages du chat en partie (#360) : conservés 30 jours, même rythme.
   const purgeChat = () => purgeOldMessages()
