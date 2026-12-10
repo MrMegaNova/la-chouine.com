@@ -271,3 +271,91 @@ test('suspension WS : ni file, ni défi pour un compte suspendu (#360)', async (
   assert.equal(errors.length, 2);
   assert.ok(!msgs.some(m => m.t === 'queue' && m.status === 'searching'));
 });
+
+// ── Jouer contre l'ordinateur en attendant (#367) ──
+async function awaySetup(t, opts = {}) {
+  const redis = useMockRedis(6); await flush(redis); await bus.stop();
+  const server = http.createServer();
+  const handle = await attachWebSocketServer(server, {
+    tickMs: 15, getRating: () => Promise.resolve(1500), onMatchComplete: () => {}, ...opts,
+  });
+  await new Promise(r => server.listen(0, r));
+  const port = server.address().port;
+  t.after(async () => { handle.stop(); server.close(); await closeRedis(); });
+  const open = async (id, name) => {
+    const ws = new WebSocket(`ws://localhost:${port}/ws?token=${signToken({ id, username: name })}`);
+    const msgs = [];
+    ws.on('message', d => msgs.push(JSON.parse(d.toString())));
+    t.after(() => ws.close());
+    await once(ws, 'open');
+    const say = (obj) => ws.send(JSON.stringify(obj));
+    return { ws, msgs, say, last: (pred) => msgs.filter(pred).pop() };
+  };
+  // Alice joue contre l'ordinateur en attendant, puis Bob arrive.
+  const alice = await open('a1', 'Alice');
+  alice.say({ t: 'queue', action: 'join', variant: 'classic' });
+  await delay(30); // les messages d'un socket sont traités en parallèle
+  alice.say({ t: 'queue', action: 'away', away: true });
+  await delay(40);
+  const bob = await open('b1', 'Bob');
+  bob.say({ t: 'queue', action: 'join', variant: 'classic' });
+  await delay(80);
+  return { redis, alice, bob, open };
+}
+
+test('#367 : un joueur occupé reçoit une proposition ; sa confirmation lance la partie', async (t) => {
+  const { alice, bob } = await awaySetup(t);
+  const pa = alice.last(m => m.t === 'matchProposal');
+  const pb = bob.last(m => m.t === 'matchProposal');
+  assert.ok(pa && pb, 'proposition envoyée aux deux');
+  assert.equal(pa.confirm, true);
+  assert.equal(pb.confirm, false);
+  assert.equal(pa.opponent, 'Bob');
+  assert.equal(pa.proposalId, pb.proposalId);
+  assert.ok(!alice.msgs.some(m => m.t === 'matchFound'), 'pas de partie lancée d’office');
+
+  alice.say({ t: 'queue', action: 'accept', proposalId: pa.proposalId });
+  await delay(60);
+  assert.ok(alice.msgs.some(m => m.t === 'matchFound' && m.opponent === 'Bob' && m.rated === true));
+  assert.ok(bob.msgs.some(m => m.t === 'matchFound' && m.opponent === 'Alice'));
+});
+
+test('#367 : refus → le joueur occupé quitte la file, l’autre y retourne avec son ancienneté', async (t) => {
+  const { redis, alice, bob } = await awaySetup(t);
+  // Pendant la proposition, aucun des deux n'est en file.
+  assert.equal(await redis.exists('mm:t:b1'), 0);
+  alice.say({ t: 'queue', action: 'decline' });
+  await delay(60);
+  assert.ok(alice.last(m => m.t === 'queue' && m.status === 'left' && m.reason === 'declined'));
+  assert.ok(bob.last(m => m.t === 'queue' && m.status === 'searching' && m.requeued === true));
+  assert.equal(await redis.exists('mm:t:a1'), 0);
+  assert.equal(await redis.exists('mm:t:b1'), 1);
+  const since = Number(await redis.hget('mm:t:b1', 'joinedAt'));
+  assert.ok(Date.now() - since >= 100, 'ancienneté conservée');
+  assert.ok(!bob.msgs.some(m => m.t === 'matchFound'));
+});
+
+test('#367 : sans réponse avant l’échéance, la proposition échoue', async (t) => {
+  const { redis, alice, bob } = await awaySetup(t, { proposalMs: 60 });
+  await delay(120);
+  assert.ok(alice.last(m => m.t === 'queue' && m.status === 'left' && m.reason === 'expired'));
+  assert.ok(bob.last(m => m.t === 'queue' && m.status === 'searching' && m.requeued === true));
+  assert.equal(await redis.exists('mm:t:a1'), 0);
+  // Confirmer trop tard ne lance rien.
+  alice.say({ t: 'queue', action: 'accept', proposalId: alice.last(m => m.t === 'matchProposal').proposalId });
+  await delay(60);
+  assert.ok(!alice.msgs.some(m => m.t === 'matchFound'));
+});
+
+test('#367 : déconnexion du joueur occupé = refus ; deux joueurs disponibles jouent tout de suite', async (t) => {
+  const { alice, bob, open } = await awaySetup(t);
+  alice.ws.close();
+  await delay(60);
+  assert.ok(bob.last(m => m.t === 'queue' && m.status === 'searching' && m.requeued === true));
+  // Un nouveau joueur disponible : partie immédiate, sans proposition.
+  const carl = await open('c1', 'Carl');
+  carl.say({ t: 'queue', action: 'join', variant: 'classic' });
+  await delay(80);
+  assert.ok(carl.msgs.some(m => m.t === 'matchFound' && m.opponent === 'Bob'));
+  assert.ok(!carl.msgs.some(m => m.t === 'matchProposal'));
+});

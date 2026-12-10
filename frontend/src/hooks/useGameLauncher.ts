@@ -28,7 +28,10 @@ export function useGameLauncher() {
     // Après un retour navigateur, la page repasse sous la table de jeu et ses
     // boutons restent atteignables au clavier : ne jamais écraser la partie en
     // cours. Une partie locale est rejointe, une partie en ligne reste à l'écran.
-    if (useOnlineStore.getState().status !== 'idle') return;
+    // Seule exception : jouer en attendant un adversaire (#367).
+    const online = useOnlineStore.getState();
+    const waiting = online.status === 'searching' && !online.tournamentId;
+    if (online.status !== 'idle' && !waiting) return;
     const { game, startGame } = useGameStore.getState();
     if (!game) startGame(opts);
     navigate('/jeu');

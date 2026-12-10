@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { useGameStore } from '@/store/gameStore';
 import { onlineApi } from '@/api/client';
 import type { Card, GameState, HandResult, Variant, Suit, TrickEntry } from '@/game/types';
 
@@ -102,6 +103,18 @@ export interface TurnClockView {
   timeouts: number[];         // coups automatiques subis par siège
 }
 
+// Adversaire trouvé pendant une partie contre l'ordinateur (#367) : la partie
+// ne démarre qu'une fois confirmée par le joueur occupé (`confirm`).
+export interface MatchProposal {
+  id: string;
+  opponent: string;
+  variant: Variant;
+  rated: boolean;
+  deadline: number;
+  confirm: boolean;   // à nous de confirmer (sinon : on attend l'adversaire)
+  accepted: boolean;  // confirmation envoyée
+}
+
 // Défi entre amis (#45/#47)
 export interface IncomingChallenge {
   challengeId: string;
@@ -150,6 +163,9 @@ interface OnlineState {
   chatUnread: number;              // messages adverses reçus panneau fermé
   chatOpen: boolean;
   chatNotice: string | null;       // dernier refus du serveur (filtre, anti-flood…)
+  // Partie contre l'ordinateur pendant la recherche (#367)
+  away: boolean;                   // dernier état « occupé » signalé au serveur
+  proposal: MatchProposal | null;
 
   connectPresence: (token: string) => void;
   disconnectPresence: () => void;
@@ -161,6 +177,9 @@ interface OnlineState {
   findOpponent: (variant: Variant, token: string) => void;
   findTournamentGame: (tournamentId: string, token: string) => void;
   cancelSearch: () => void;
+  setAway: (away: boolean) => void;
+  acceptProposal: () => void;
+  declineProposal: () => void;
   drawCutCard: (seat: number, index: number) => void;
   playCard: (seat: number, card: Card) => void;
   declareCombo: (seat: number, sig: string, card?: Card) => void;
@@ -263,6 +282,7 @@ function mapSnapshot(s: ServerSnapshot): GameState {
 export const CHAT_MAX = 200;
 const CHAT_KEEP = 100;
 const NO_CHAT = { chat: [] as ChatMessage[], chatUnread: 0, chatOpen: false, chatNotice: null };
+const NO_PROPOSAL = { away: false, proposal: null };
 
 function send(obj: unknown) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
@@ -358,7 +378,22 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         break;
       case 'queue':
         if (msg.status === 'searching') {
-          set({ status: 'searching', ...(msg.variant ? { variant: msg.variant as Variant } : {}) });
+          // Remis en file après une proposition sans suite (#367) : l'ancienneté
+          // est gardée, la recherche continue.
+          const prev = get().proposal;
+          if (msg.requeued && prev) {
+            useNotificationStore.getState().showToast(`${prev.opponent} n’a pas confirmé : la recherche continue.`);
+          }
+          set({
+            status: 'searching', ...(msg.variant ? { variant: msg.variant as Variant } : {}),
+            ...(msg.requeued ? { proposal: null } : {}),
+          });
+        } else if (msg.status === 'left' && get().status === 'searching') {
+          // Proposition sans réponse (#367) : le serveur a arrêté la recherche.
+          if (msg.reason === 'expired') {
+            useNotificationStore.getState().showToast('Sans réponse de votre part, la recherche d’adversaire est arrêtée.');
+          }
+          set({ status: 'idle', searchStartedAt: null, opponent: null, ...NO_PROPOSAL });
         } else if (msg.status === 'closed' && get().status === 'searching') {
           // Tournoi terminé ou indisponible (#345) : la file est fermée.
           set({
@@ -367,8 +402,24 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
           });
         }
         break;
+      case 'matchProposal':
+        set({
+          proposal: {
+            id: String(msg.proposalId),
+            opponent: (msg.opponent as string) ?? 'Un joueur',
+            variant: (msg.variant as Variant) ?? get().variant,
+            rated: msg.rated !== false,
+            deadline: Number(msg.deadline) || Date.now() + 30000,
+            confirm: msg.confirm === true,
+            accepted: msg.confirm !== true,
+          },
+        });
+        break;
       case 'matchFound':
         clearTrickHold();
+        // La partie en ligne remplace la partie contre l'ordinateur jouée en
+        // attendant (#367) : abandonnée, elle n'est pas enregistrée.
+        if (get().away && useGameStore.getState().game) useGameStore.getState().quitGame();
         lastExchangeKey = null; // nouvelle partie : repart la déduplication d'échange (#76)
         set({
           status: 'found',
@@ -378,6 +429,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
           incomingChallenge: null,
           outgoingChallenge: null,
           ...NO_CHAT,
+          ...NO_PROPOSAL,
         });
         break;
       case 'challenge': {
@@ -518,6 +570,20 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
     }, RECONNECT_DELAY_MS);
   }
 
+  // Connexion de présence : reprise silencieuse, sans urgence.
+  function scheduleIdleReconnect() {
+    if (!lastToken) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (get().status === 'idle' && lastToken) ensureSocket(lastToken, () => {});
+    }, 30000);
+  }
+
+  function searchLostWhileAway() {
+    useNotificationStore.getState().showToast('Connexion perdue : la recherche d’adversaire est arrêtée.');
+    set({ status: 'idle', searchStartedAt: null, opponent: null, away: false, proposal: null });
+  }
+
   function ensureSocket(token: string, onOpen: () => void) {
     lastToken = token;
     if (ws && ws.readyState === WebSocket.OPEN) { onOpen(); return; }
@@ -558,16 +624,15 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         const st = get().status;
         if (st === 'playing' || st === 'found') {
           tryReconnect(); // partie en cours : le délai de grâce nous couvre
+        } else if (st === 'searching' && get().away) {
+          // Partie contre l'ordinateur en cours (#367) : on ne la masque pas ;
+          // le serveur a retiré le joueur de la file.
+          searchLostWhileAway();
+          scheduleIdleReconnect();
         } else if (st === 'searching') {
           set({ status: 'error', error: 'Connexion perdue.' });
         } else {
-          // Connexion de présence : reprise silencieuse, sans urgence.
-          if (lastToken) {
-            reconnectTimer = setTimeout(() => {
-              reconnectTimer = null;
-              if (get().status === 'idle' && lastToken) ensureSocket(lastToken, () => {});
-            }, 30000);
-          }
+          scheduleIdleReconnect();
         }
       };
     };
@@ -577,6 +642,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
       // Échec d'émission du ticket : traité comme une perte de connexion.
       const st = get().status;
       if (st === 'playing' || st === 'found') tryReconnect();
+      else if (st === 'searching' && get().away) searchLostWhileAway();
       else if (st === 'searching') set({ status: 'error', error: 'Connexion perdue.' });
     });
   }
@@ -587,6 +653,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
     tournamentId: null,
     tournamentOver: false,
     ...NO_CHAT,
+    ...NO_PROPOSAL,
     opponent: null,
     searchStartedAt: null,
     error: null,
@@ -657,6 +724,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         searchStartedAt: null, error: null, gameRated: null, clock: null, cutDeadline: null,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
         presence: null, incomingChallenge: null, outgoingChallenge: null, tournamentId: null, tournamentOver: false, ...NO_CHAT,
+        ...NO_PROPOSAL,
       });
     },
 
@@ -664,7 +732,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
       clearTrickHold();
       set({
         status: 'searching', variant, opponent: null, error: null, game: null,
-        pendingResult: null, searchStartedAt: Date.now(), tournamentId: null, tournamentOver: false,
+        pendingResult: null, searchStartedAt: Date.now(), tournamentId: null, tournamentOver: false, ...NO_PROPOSAL,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
       });
       ensureSocket(token, () => send({ t: 'queue', action: 'join', variant }));
@@ -675,7 +743,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
       clearTrickHold();
       set({
         status: 'searching', opponent: null, error: null, game: null,
-        pendingResult: null, searchStartedAt: Date.now(), tournamentId, tournamentOver: false,
+        pendingResult: null, searchStartedAt: Date.now(), tournamentId, tournamentOver: false, ...NO_PROPOSAL,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
       });
       ensureSocket(token, () => send({ t: 'queue', action: 'join', tournamentId }));
@@ -685,7 +753,28 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
     // connexion de présence (et le canal de reprise) tant qu'on est connecté.
     cancelSearch: () => {
       send({ t: 'queue', action: 'leave' });
-      set({ status: 'idle', searchStartedAt: null, opponent: null });
+      set({ status: 'idle', searchStartedAt: null, opponent: null, ...NO_PROPOSAL });
+    },
+
+    // Partie contre l'ordinateur pendant la recherche (#367) : le serveur doit
+    // demander confirmation avant de nous lancer dans une partie en ligne.
+    setAway: (away) => {
+      if (get().status !== 'searching' || get().tournamentId || get().away === away) return;
+      send({ t: 'queue', action: 'away', away });
+      set({ away });
+    },
+
+    acceptProposal: () => {
+      const p = get().proposal;
+      if (!p || p.accepted) return;
+      send({ t: 'queue', action: 'accept', proposalId: p.id });
+      set({ proposal: { ...p, accepted: true } }); // matchFound suivra
+    },
+
+    declineProposal: () => {
+      if (!get().proposal) return;
+      send({ t: 'queue', action: 'decline' });
+      set({ status: 'idle', searchStartedAt: null, opponent: null, ...NO_PROPOSAL });
     },
 
     // Coupe (#201) : on signale qu'on pioche, le serveur détermine la carte (#116).
@@ -709,7 +798,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
       clearTrickHold();
       set({
         status: 'searching', opponent: null, game: null, pendingResult: null, error: null,
-        searchStartedAt: Date.now(),
+        searchStartedAt: Date.now(), ...NO_PROPOSAL,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
       });
       ensureSocket(token, () => send({ t: 'queue', action: 'join', variant }));
@@ -737,7 +826,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => {
         status: 'idle', game: null, pendingResult: null, opponent: null,
         searchStartedAt: null, error: null, gameRated: null, clock: null, cutDeadline: null,
         opponentDisconnected: false, opponentDeadline: null, reconnecting: false, forfeit: null, cancelled: false,
-        tournamentId: null, tournamentOver: false, ...NO_CHAT,
+        tournamentId: null, tournamentOver: false, ...NO_CHAT, ...NO_PROPOSAL,
       });
       // Le socket reste ouvert (présence) ; s'il était tombé, on le relance.
       if (lastToken) ensureSocket(lastToken, () => {});

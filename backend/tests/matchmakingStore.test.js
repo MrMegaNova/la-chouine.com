@@ -154,3 +154,48 @@ test('tournoi : appariement dans la file du tournoi seulement, sans revanche imm
   await join('a', 1500, 1000); await join('b', 1505, 1000);
   assert.equal((await store.findMatches(store.DEFAULT_PARAMS, 1000 + store.DEFAULT_PARAMS.rematchAfterMs)).length, 1);
 });
+
+test('joueur occupé (#367) : marqué dans son ticket, jamais dans une file de tournoi', async () => {
+  await store.join({ userId: 'u1', name: 'A', rating: 1500, variant: 'classic' });
+  await store.join({ userId: 't1', name: 'T', rating: 1500, variant: 'classic', tournamentId: 'tour1' });
+  assert.equal(await store.setAway('u1', true), true);
+  assert.equal(await store.setAway('t1', true), false);
+  assert.equal(await store.setAway('absent', true), false);
+  assert.equal((await store.listTickets('classic')).find(t => t.userId === 'u1').away, true);
+  assert.equal((await store.listTickets({ tournamentId: 'tour1' }))[0].away, undefined);
+  await store.setAway('u1', false);
+  assert.equal((await store.listTickets('classic'))[0].away, undefined);
+  // L'appariement transmet le marqueur.
+  await store.setAway('u1', true);
+  await store.join({ userId: 'u2', name: 'B', rating: 1500, variant: 'classic' });
+  const [[a, b]] = await store.findMatches();
+  assert.deepEqual([a, b].map(t => !!t.away).sort(), [false, true]);
+});
+
+test('proposition (#367) : confirmations, une seule résolution, échéance', async () => {
+  const a = { userId: 'u1', name: 'A', rating: 1500, variant: 'classic', joinedAt: 1, away: true };
+  const b = { userId: 'u2', name: 'B', rating: 1510, variant: 'classic', joinedAt: 2 };
+  const id = await store.createProposal(a, b, 1000);
+  assert.equal(await store.proposalOf('u1'), id);
+  assert.equal(await store.proposalOf('u2'), id);
+
+  // Le joueur disponible est confirmé d'office ; un tiers ne peut pas confirmer.
+  assert.equal(await store.acceptProposal(id, 'intrus'), null);
+  let p = await store.acceptProposal(id, 'u2');
+  assert.deepEqual([...p.accepted], ['u2']);
+  p = await store.acceptProposal(id, 'u1');
+  assert.deepEqual([...p.accepted].sort(), ['u1', 'u2']);
+  assert.deepEqual(p.a, a);
+
+  assert.deepEqual(await store.expiredProposals(999), []);
+  assert.deepEqual(await store.expiredProposals(1000), [id]);
+
+  // Une seule réclamation aboutit, et nettoie tout.
+  const [c1, c2] = await Promise.all([store.claimProposal(id), store.claimProposal(id)]);
+  assert.equal([c1, c2].filter(Boolean).length, 1);
+  assert.equal(await store.proposalOf('u1'), null);
+  assert.deepEqual(await store.expiredProposals(5000), []);
+  // Une confirmation tardive ne recrée pas la proposition.
+  assert.equal(await store.acceptProposal(id, 'u1'), null);
+  assert.equal(await redis.exists(`mm:p:${id}`), 0);
+});

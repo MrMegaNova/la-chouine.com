@@ -6,25 +6,13 @@ import { displayInviteUrl } from '@/invitation';
 const DEFAULT_INTRO = 'Envoyez ce lien à une personne sans compte. Une fois son email vérifié, vous deviendrez '
   + 'amis et vous recevrez le badge Ambassadeur.';
 
-// Lien d'invitation personnel (#295) : à copier, ou à partager si l'appareil le permet.
-// Titre et texte d'introduction adaptables : l'écran d'attente de la recherche
-// d'adversaire le propose aussi quand personne n'est trouvé (#354).
-export function InviteFriend({ title = 'Inviter un ami', intro = DEFAULT_INTRO, style }: {
-  title?: string;
-  intro?: string;
-  style?: React.CSSProperties;
-} = {}) {
+const SHARE_TEXT = 'Viens jouer à la Chouine avec moi !';
+
+// Lien d'invitation personnel du joueur connecté, chargé une fois.
+function useInvitation() {
   const token = useAuthStore(s => s.token);
   const [invitation, setInvitation] = useState<{ url: string; invitedCount: number } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [canShare, setCanShare] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setCanShare(typeof navigator.share === 'function');
-  }, []);
-
   useEffect(() => {
     if (!token) return;
     let active = true;
@@ -35,6 +23,25 @@ export function InviteFriend({ title = 'Inviter un ami', intro = DEFAULT_INTRO, 
     });
     return () => { active = false; };
   }, [token]);
+  return { invitation, failed };
+}
+
+// Lien d'invitation personnel (#295) : à copier, ou à partager si l'appareil le permet.
+// Titre et texte d'introduction adaptables : l'écran d'attente de la recherche
+// d'adversaire le propose aussi quand personne n'est trouvé (#354).
+export function InviteFriend({ title = 'Inviter un ami', intro = DEFAULT_INTRO, style }: {
+  title?: string;
+  intro?: string;
+  style?: React.CSSProperties;
+} = {}) {
+  const { invitation, failed } = useInvitation();
+  const [canShare, setCanShare] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setCanShare(typeof navigator.share === 'function');
+  }, []);
 
   const copy = async () => {
     if (!invitation) return;
@@ -52,7 +59,7 @@ export function InviteFriend({ title = 'Inviter un ami', intro = DEFAULT_INTRO, 
     try {
       await navigator.share({
         title: 'La Chouine',
-        text: 'Viens jouer à la Chouine avec moi !',
+        text: SHARE_TEXT,
         url: invitation.url,
       });
     } catch (err) {
@@ -104,5 +111,59 @@ export function InviteFriend({ title = 'Inviter un ami', intro = DEFAULT_INTRO, 
         </p>
       )}
     </section>
+  );
+}
+
+const shareIcon = (
+  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><path d="M16 6l-4-4-4 4" /><path d="M12 2v13" />
+  </svg>
+);
+
+// Invitation en un bouton (#367) : ouvre le partage du téléphone ; sans partage
+// (ordinateur), copie le lien. Si la copie échoue, le lien est affiché.
+export function InviteButton({ style }: { style?: React.CSSProperties } = {}) {
+  const { invitation, failed } = useInvitation();
+  const [feedback, setFeedback] = useState('');
+
+  const copy = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback('Lien copié : envoyez-le à qui vous voulez.');
+    } catch {
+      setFeedback(`Copiez ce lien : ${displayInviteUrl(url)}`);
+    }
+  };
+
+  const invite = async () => {
+    if (!invitation) return;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'La Chouine', text: SHARE_TEXT, url: invitation.url });
+      } catch (err) {
+        // Partage annulé : rien à signaler ; impossible : on copie à la place.
+        if (!(err instanceof DOMException && err.name === 'AbortError')) await copy(invitation.url);
+      }
+      return;
+    }
+    await copy(invitation.url);
+  };
+
+  return (
+    <div style={style}>
+      <button
+        className="btn btn--ghost btn--full btn--tap"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+        onClick={invite}
+        disabled={!invitation}
+      >
+        {shareIcon}Inviter quelqu’un
+      </button>
+      <div role="status">
+        {failed && <p className="form-error" style={{ fontSize: 14, marginTop: 8 }}>Impossible d'obtenir votre lien pour le moment.</p>}
+        {feedback && <p className="form-ok" style={{ fontSize: 14, marginTop: 8, overflowWrap: 'anywhere' }}>{feedback}</p>}
+      </div>
+    </div>
   );
 }

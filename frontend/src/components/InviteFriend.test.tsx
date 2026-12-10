@@ -8,7 +8,7 @@ vi.mock('@/api/client', () => ({
   usersApi: { invitation: vi.fn() },
 }));
 
-import { InviteFriend } from './InviteFriend';
+import { InviteButton, InviteFriend } from './InviteFriend';
 import { usersApi } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 
@@ -85,5 +85,39 @@ describe('<InviteFriend>', () => {
     mocked(usersApi.invitation).mockResolvedValue({ ok: false, status: 500, data: {} });
     render(<InviteFriend />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d\'obtenir votre lien');
+  });
+});
+
+describe('<InviteButton> (#367)', () => {
+  it('ouvre le partage du téléphone quand il existe', async () => {
+    const user = userEvent.setup();
+    const share = vi.fn().mockResolvedValue(undefined);
+    stubNavigator('share', share);
+    render(<InviteButton />);
+    const button = screen.getByRole('button', { name: 'Inviter quelqu’un' });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: INVITE_URL }));
+    expect(screen.queryByText(/Lien copié/)).not.toBeInTheDocument();
+  });
+
+  it('sans partage, copie le lien ; si la copie échoue, l’affiche', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubNavigator('clipboard', { writeText });
+    const { unmount } = render(<InviteButton />);
+    const button = screen.getByRole('button', { name: 'Inviter quelqu’un' });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    expect(writeText).toHaveBeenCalledWith(INVITE_URL);
+    expect(screen.getByRole('status')).toHaveTextContent('Lien copié');
+    unmount();
+
+    stubNavigator('clipboard', { writeText: vi.fn().mockRejectedValue(new Error('refus')) });
+    render(<InviteButton />);
+    const again = screen.getByRole('button', { name: 'Inviter quelqu’un' });
+    await vi.waitFor(() => expect(again).toBeEnabled());
+    await user.click(again);
+    expect(screen.getByRole('status')).toHaveTextContent(`Copiez ce lien : ${DISPLAYED_URL}`);
   });
 });

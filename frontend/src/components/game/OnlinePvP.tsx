@@ -2,12 +2,18 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { reportsApi } from '@/api/client';
-import { useOnlineStore } from '@/store/onlineStore';
+import { useOnlineStore, type MatchProposal } from '@/store/onlineStore';
+import { useGameStore } from '@/store/gameStore';
+import { DEFAULT_AI_SETTINGS, useGameLauncher } from '@/hooks/useGameLauncher';
+import { MatchProposalAlert } from './MatchProposal';
+import { useSecondsLeft } from '@/hooks/useSecondsLeft';
 import { GameTable, type GameController } from './GameTable';
 import { playSound } from '@/sound/sounds';
-import { InviteFriend } from '@/components/InviteFriend';
+import { InviteButton, InviteFriend } from '@/components/InviteFriend';
+import { useNotificationStore } from '@/store/notificationStore';
 
-// Délai de recherche sans adversaire au-delà duquel on propose d'inviter quelqu'un (#354).
+// Délai de recherche sans adversaire au-delà duquel on propose d'inviter
+// quelqu'un (#354) ou de jouer contre l'ordinateur en attendant (#367).
 export const INVITE_AFTER_S = 9;
 
 // Pilote l'expérience PvP en ligne, rendue en overlay plein écran :
@@ -20,6 +26,16 @@ export function OnlinePvP() {
   const navigate = useNavigate();
   const { token } = useAuthStore();
   const o = useOnlineStore();
+  const { startAI } = useGameLauncher();
+  // Partie contre l'ordinateur jouée en attendant un adversaire (#367).
+  const playingAI = useGameStore(s => !!s.game);
+  const { status, setAway } = o;
+
+  // Le serveur sait si l'on est occupé : un adversaire trouvé devra alors être
+  // confirmé. Revenu sur l'écran de recherche, l'appariement redevient immédiat.
+  useEffect(() => {
+    if (status === 'searching') setAway(playingAI);
+  }, [status, playingAI, setAway]);
 
   // Fin par forfait (#155) : fanfare ou trombone, une seule fois par match.
   const forfeitResult = o.status === 'over' && o.forfeit ? (o.forfeit.youWin ? 'win' : 'lose') : null;
@@ -29,8 +45,24 @@ export function OnlinePvP() {
 
   if (o.status === 'idle') return null;
 
+  const proposalAlert = o.status === 'searching' && o.proposal?.confirm ? (
+    <MatchProposalAlert
+      proposal={o.proposal}
+      playingAI={playingAI}
+      onAccept={o.acceptProposal}
+      onDecline={() => {
+        o.declineProposal();
+        if (playingAI) useNotificationStore.getState().showToast('Recherche arrêtée : bonne fin de partie !');
+      }}
+    />
+  ) : null;
+
+  // La recherche continue en arrière-plan de la partie contre l'ordinateur.
+  if (o.status === 'searching' && playingAI) return proposalAlert;
+
   if (o.status === 'searching' || o.status === 'found' || o.status === 'error') {
     return (
+      <>
       <Waiting
         status={o.status}
         opponent={o.opponent}
@@ -40,10 +72,14 @@ export function OnlinePvP() {
         tournamentOver={o.tournamentOver}
         startedAt={o.searchStartedAt}
         canInvite={!o.tournamentId}
+        proposal={o.proposal}
+        onPlayAI={o.tournamentId ? undefined : () => startAI({ ...DEFAULT_AI_SETTINGS, variant: o.variant })}
         onCancel={() => o.cancelSearch()}
         onHome={() => { o.leave(); navigate('/'); }}
         onStandings={o.tournamentId ? () => { const id = o.tournamentId; o.leave(); navigate(`/tournois/${id}`); } : null}
       />
+      {proposalAlert}
+      </>
     );
   }
 
@@ -221,7 +257,8 @@ function ForfeitEnd({
 }
 
 export function Waiting({
-  status, opponent, error, rated, tournament, tournamentOver, startedAt, canInvite = false, onCancel, onHome, onStandings,
+  status, opponent, error, rated, tournament, tournamentOver, startedAt, canInvite = false, proposal = null, onPlayAI,
+  onCancel, onHome, onStandings,
 }: {
   status: 'searching' | 'found' | 'error';
   opponent: string | null;
@@ -233,12 +270,20 @@ export function Waiting({
   startedAt: number | null;
   // Proposer le lien d'invitation quand la recherche s'éternise (#354).
   canInvite?: boolean;
+  // Adversaire trouvé qui doit encore confirmer (#367).
+  proposal?: MatchProposal | null;
+  // Jouer contre l'ordinateur pendant que la recherche continue (#367).
+  onPlayAI?: () => void;
   onCancel: () => void;
   onHome: () => void;
 }) {
   const [elapsed, setElapsed] = useState(() =>
     startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0);
-  const showInvite = canInvite && status === 'searching' && elapsed >= INVITE_AFTER_S;
+  const waitingFor = proposal && !proposal.confirm ? proposal : null;
+  const showHelp = status === 'searching' && elapsed >= INVITE_AFTER_S && !waitingFor;
+  const showInvite = canInvite && showHelp;
+  const showPlayAI = !!onPlayAI && showHelp;
+  const confirmLeft = useSecondsLeft(waitingFor?.deadline ?? null);
   useEffect(() => {
     if (status !== 'searching' || !startedAt) return;
     const id = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 500);
@@ -262,15 +307,41 @@ export function Waiting({
               border: '3px solid rgba(201,161,74,.25)', borderTopColor: 'var(--gold)',
               animation: 'lc-spin 0.8s linear infinite',
             }} />
-            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '0 0 8px' }}>
-              {tournament ? 'Tournoi : recherche d’un adversaire…' : 'Recherche d\'un adversaire…'}
-            </h2>
-            <p className="dialog-text" style={{ marginBottom: 20 }}>
-              {tournament
-                ? 'Vous affronterez le prochain inscrit disponible, si possible un autre que votre dernier adversaire.'
-                : 'On vous met en relation avec un joueur de niveau proche.'} {elapsed}s
-            </p>
-            {showInvite && (
+            {waitingFor ? (
+              <>
+                <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '0 0 8px' }}>Adversaire trouvé&nbsp;!</h2>
+                <p className="dialog-text" style={{ marginBottom: 20 }} role="status">
+                  {waitingFor.opponent} termine une partie contre l’ordinateur. En attente de sa
+                  confirmation… {confirmLeft ?? 0}s
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '0 0 8px' }}>
+                  {tournament ? 'Tournoi : recherche d’un adversaire…' : 'Recherche d\'un adversaire…'}
+                </h2>
+                <p className="dialog-text" style={{ marginBottom: 20 }}>
+                  {tournament
+                    ? 'Vous affronterez le prochain inscrit disponible, si possible un autre que votre dernier adversaire.'
+                    : 'On vous met en relation avec un joueur de niveau proche.'} {elapsed}s
+                </p>
+              </>
+            )}
+            {showPlayAI && (
+              <section className="panel" style={{ marginBottom: 16, textAlign: 'left' }} aria-labelledby="play-ai-title">
+                <h3 id="play-ai-title" style={{ fontFamily: 'var(--serif)', fontSize: 24, marginBottom: 4 }}>
+                  Personne pour le moment ?
+                </h3>
+                <p style={{ fontSize: 16, marginBottom: 12 }}>
+                  La recherche continue pendant que vous jouez contre l’ordinateur ou invitez quelqu’un.
+                  Dès qu’un joueur arrive, vous aurez 30&nbsp;s pour le rejoindre.
+                </p>
+                <button className="btn btn--gold btn--full btn--tap" onClick={onPlayAI}>Jouer contre l’ordinateur</button>
+                <p style={{ fontSize: 14, margin: '6px 0 10px', opacity: 0.85 }}>Niveau Confirmé, partie non classée.</p>
+                {canInvite && <InviteButton />}
+              </section>
+            )}
+            {showInvite && !showPlayAI && (
               <InviteFriend
                 title="Personne pour le moment ?"
                 intro="Invitez quelqu'un à vous rejoindre : la recherche continue pendant ce temps."
