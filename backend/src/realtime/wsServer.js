@@ -177,6 +177,9 @@ async function attachWebSocketServer(httpServer, opts = {}) {
   const tickMs = opts.tickMs ?? 1000;
   const sweepMs = opts.sweepMs ?? tickMs;
   const graceMs = opts.graceMs ?? 60000;
+  // Délai pour confirmer un adversaire trouvé pendant une partie contre
+  // l'ordinateur (#367).
+  const proposalMs = opts.proposalMs ?? 30000;
   // Délai d'inactivité pendant la coupe (#201) : un joueur qui ne pioche pas
   // dans ce délai perd par forfait (l'adversaire gagne).
   const cutMs = opts.cutMs ?? 15000;
@@ -367,6 +370,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     const r = getClient();
     await r.set(DELETING(userId), '1', 'PX', DELETING_TTL_MS);
     try {
+      await cancelProposalOf(userId, 'left');
       await matchmakingStore.leave(userId);
       await dropChallengesOf(userId);
       await forfeitForDeletion(userId);
@@ -409,11 +413,79 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     try {
       const pairs = await matchmakingStore.findMatches(mmParams);
       // Parties de tournoi : classées, comme la file ordinaire (#345).
-      for (const [a, b] of pairs) await startMatch(a, b, { variant: a.variant, rated: true, tournamentId: a.tournamentId || null });
+      // Un joueur occupé contre l'ordinateur doit d'abord confirmer (#367).
+      for (const [a, b] of pairs) {
+        if (!a.tournamentId && (a.away || b.away)) await proposeMatch(a, b);
+        else await startMatch(a, b, { variant: a.variant, rated: true, tournamentId: a.tournamentId || null });
+      }
     } catch (err) { logger.error({ err }, 'mm: appariement échoué'); }
     finally { await release(); }
   }, tickMs);
   if (tickTimer.unref) tickTimer.unref();
+
+  // ── Propositions d'appariement (#367) ──
+  // Un joueur qui joue contre l'ordinateur en attendant est prévenu et confirme ;
+  // le joueur disponible est confirmé d'office et patiente.
+  async function proposeMatch(a, b) {
+    const deadline = Date.now() + proposalMs;
+    const proposalId = await matchmakingStore.createProposal(a, b, deadline);
+    for (const [me, opp] of [[a, b], [b, a]]) {
+      notify(me.userId, {
+        t: 'matchProposal', proposalId, opponent: opp.name, rated: true,
+        variant: a.variant, deadline, confirm: !!me.away,
+      });
+    }
+    schedulePresence();
+  }
+
+  // Proposition qui échoue : ceux de `out` (refus, départ, pas de réponse)
+  // quittent la recherche ; l'autre retourne dans la file avec son ancienneté.
+  async function failProposal(p, out, reason) {
+    for (const t of [p.a, p.b]) {
+      if (out.has(t.userId)) {
+        notify(t.userId, { t: 'queue', status: 'left', reason });
+        continue;
+      }
+      try {
+        await matchmakingStore.join(t, t.joinedAt);
+        notify(t.userId, { t: 'queue', status: 'searching', variant: t.variant, rating: t.rating, requeued: true });
+      } catch (err) {
+        logger.error({ err }, 'mm: remise en file échouée');
+        notify(t.userId, { t: 'error', error: 'File d’attente indisponible.' });
+      }
+    }
+    schedulePresence();
+  }
+
+  // Le joueur quitte la recherche, se déconnecte ou s'engage ailleurs : sa
+  // proposition en cours échoue comme un refus.
+  async function cancelProposalOf(userId, reason) {
+    const id = await matchmakingStore.proposalOf(userId);
+    if (!id) return;
+    const p = await matchmakingStore.claimProposal(id);
+    if (p) await failProposal(p, new Set([userId]), reason);
+  }
+
+  async function acceptProposal(ws, user, proposalId) {
+    const p = typeof proposalId === 'string' ? await matchmakingStore.acceptProposal(proposalId, user.id) : null;
+    if (!p) return send(ws, { t: 'queue', status: 'left', reason: 'expired' });
+    if (!p.accepted.has(p.a.userId) || !p.accepted.has(p.b.userId)) return;
+    const claimed = await matchmakingStore.claimProposal(proposalId);
+    if (!claimed) return; // résolue ailleurs entre-temps
+    const busy = new Set();
+    for (const t of [claimed.a, claimed.b]) if (await sessionStore.sessionIdForUser(t.userId)) busy.add(t.userId);
+    if (busy.size) return failProposal(claimed, busy, 'busy');
+    await startMatch(claimed.a, claimed.b, { variant: claimed.a.variant, rated: true });
+  }
+
+  async function sweepProposals() {
+    for (const id of await matchmakingStore.expiredProposals()) {
+      const p = await matchmakingStore.claimProposal(id);
+      if (!p) continue;
+      const out = new Set([p.a.userId, p.b.userId].filter(uid => !p.accepted.has(uid)));
+      await failProposal(p, out, 'expired');
+    }
+  }
 
   // ── Sweep des deadlines (horloge + grâce), une instance à la fois ──
   const sweepTimer = setInterval(() => { sweepOnce().catch(err => logger.error({ err }, 'sweep échoué')); }, sweepMs);
@@ -499,6 +571,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
           return sweepClock(s);
         });
       }
+      await sweepProposals(); // propositions sans réponse (#367)
       // Défis expirés (#45) : seuls ceux dont l'échéance est passée (#235).
       // Préviens le défieur et le destinataire, puis purge.
       const expired = await getClient().zrangebyscore(CK.byExpiry, '-inf', Date.now());
@@ -539,6 +612,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
   // ── File d'attente ──
   async function handleQueue(ws, user, msg) {
     if (msg.action === 'leave') {
+      await cancelProposalOf(user.id, 'left');
       await matchmakingStore.leave(user.id);
       schedulePresence();
       return send(ws, { t: 'queue', status: 'left' });
@@ -550,6 +624,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       if (await sessionStore.sessionIdForUser(user.id)) {
         return send(ws, { t: 'error', error: 'Une partie est déjà en cours.' });
       }
+      await cancelProposalOf(user.id, 'left');
       // File d'un tournoi en cours (#345) : la variante est celle du tournoi.
       let tournamentId = null;
       let variant = msg.variant === 'mondoubleau' ? 'mondoubleau' : 'classic';
@@ -569,6 +644,13 @@ async function attachWebSocketServer(httpServer, opts = {}) {
       } catch { send(ws, { t: 'error', error: 'File d’attente indisponible.' }); }
       return;
     }
+    // Partie contre l'ordinateur en attendant (#367).
+    if (msg.action === 'away') {
+      await matchmakingStore.setAway(user.id, msg.away === true);
+      return;
+    }
+    if (msg.action === 'accept') return acceptProposal(ws, user, msg.proposalId);
+    if (msg.action === 'decline') return cancelProposalOf(user.id, 'declined');
     send(ws, { t: 'error', error: 'Action de file inconnue.' });
   }
 
@@ -657,6 +739,8 @@ async function attachWebSocketServer(httpServer, opts = {}) {
         return send(ws, { t: 'error', error: 'Ce joueur ne peut plus jouer en ligne pour le moment.' });
       }
       await dropChallenge(id, c.from, c.to);
+      await cancelProposalOf(c.from, 'busy');
+      await cancelProposalOf(c.to, 'busy');
       await startMatch({ userId: c.from, name: c.fromName }, { userId: c.to, name: user.username || 'Joueur' }, { variant: c.variant, rated: c.rated });
       return;
     }
@@ -873,6 +957,7 @@ async function attachWebSocketServer(httpServer, opts = {}) {
     if (sockets.has(userId)) return; // un autre onglet local reste
     await presenceStore.removeOnline(userId);
     if (await presenceStore.isOnline(userId)) return; // connecté sur une autre instance
+    await cancelProposalOf(userId, 'left');
     await matchmakingStore.leave(userId);
     await dropChallengesOf(userId);
     const sid = await sessionStore.sessionIdForUser(userId);

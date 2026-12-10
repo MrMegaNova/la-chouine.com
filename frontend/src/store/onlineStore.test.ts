@@ -11,6 +11,8 @@ vi.mock('@/api/client', () => ({
 import { onlineApi } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useOnlineStore } from '@/store/onlineStore';
+import { useGameStore } from '@/store/gameStore';
+import { useNotificationStore } from '@/store/notificationStore';
 
 const mocked = <T,>(fn: T) => fn as unknown as ReturnType<typeof vi.fn>;
 
@@ -193,5 +195,156 @@ describe('onlineStore : chat en partie (#360)', () => {
 
     push(ws, { t: 'matchFound', opponent: 'Carl' });
     expect(useOnlineStore.getState()).toMatchObject({ chat: [], chatUnread: 0, chatNotice: null, chatOpen: false });
+  });
+});
+
+describe('onlineStore : jouer contre l’ordinateur en attendant (#367)', () => {
+  const push = (ws: FakeWebSocket, msg: object) => ws.onmessage?.({ data: JSON.stringify(msg) });
+  const sent = (ws: FakeWebSocket) => ws.send.mock.calls.map(c => JSON.parse(c[0] as string));
+  const proposal = { t: 'matchProposal', proposalId: 'p1', opponent: 'Bob', variant: 'classic', rated: true, deadline: Date.now() + 30000, confirm: true };
+
+  async function searching() {
+    const ws = await openSocket();
+    useOnlineStore.getState().findOpponent('classic', 'tok');
+    push(ws, { t: 'queue', status: 'searching', variant: 'classic' });
+    return ws;
+  }
+
+  afterEach(() => { useGameStore.getState().quitGame(); useNotificationStore.setState({ toast: null }); });
+
+  it('signale l’état « occupé » au serveur, seulement quand il change', async () => {
+    const ws = await searching();
+    useOnlineStore.getState().setAway(true);
+    useOnlineStore.getState().setAway(true);
+    useOnlineStore.getState().setAway(false);
+    expect(sent(ws).filter(m => m.action === 'away')).toEqual([
+      { t: 'queue', action: 'away', away: true },
+      { t: 'queue', action: 'away', away: false },
+    ]);
+  });
+
+  it('proposition confirmée : la partie en ligne remplace la partie locale', async () => {
+    const ws = await searching();
+    useGameStore.getState().startGame({ mode: 'ai', variant: 'classic', playerCount: 2, diff: 'normal', target: 3, names: ['Moi', 'Ordinateur'] });
+    useOnlineStore.getState().setAway(true);
+    push(ws, proposal);
+    expect(useOnlineStore.getState().proposal).toMatchObject({ id: 'p1', opponent: 'Bob', confirm: true, accepted: false });
+
+    useOnlineStore.getState().acceptProposal();
+    expect(sent(ws).pop()).toEqual({ t: 'queue', action: 'accept', proposalId: 'p1' });
+    expect(useOnlineStore.getState().proposal?.accepted).toBe(true);
+
+    push(ws, { t: 'matchFound', opponent: 'Bob', rated: true });
+    expect(useGameStore.getState().game).toBeNull();
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'found', proposal: null, away: false });
+  });
+
+  it('refus : la recherche s’arrête, la partie locale continue', async () => {
+    const ws = await searching();
+    useGameStore.getState().startGame({ mode: 'ai', variant: 'classic', playerCount: 2, diff: 'normal', target: 3, names: ['Moi', 'Ordinateur'] });
+    push(ws, proposal);
+    useOnlineStore.getState().declineProposal();
+    expect(sent(ws).pop()).toEqual({ t: 'queue', action: 'decline' });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'idle', proposal: null });
+    expect(useGameStore.getState().game).not.toBeNull();
+  });
+
+  it('adversaire sans réponse : retour en file avec un message ; échéance de notre côté : recherche arrêtée', async () => {
+    const ws = await searching();
+    push(ws, { ...proposal, confirm: false });
+    expect(useOnlineStore.getState().proposal?.accepted).toBe(true);
+    push(ws, { t: 'queue', status: 'searching', variant: 'classic', requeued: true });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'searching', proposal: null });
+    expect(useNotificationStore.getState().toast).toMatch(/Bob n’a pas confirmé/);
+
+    push(ws, proposal);
+    push(ws, { t: 'queue', status: 'left', reason: 'expired' });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'idle', proposal: null });
+    expect(useNotificationStore.getState().toast).toMatch(/recherche d’adversaire est arrêtée/);
+  });
+
+  it('connexion perdue pendant la partie locale : pas d’écran d’erreur', async () => {
+    const ws = await searching();
+    useOnlineStore.getState().setAway(true);
+    ws.onclose?.({ code: 1006 });
+    expect(useOnlineStore.getState().status).toBe('idle');
+    expect(useNotificationStore.getState().toast).toMatch(/Connexion perdue/);
+  });
+});
+
+describe('onlineStore : jouer contre l’ordinateur en attendant (#367)', () => {
+  const push = (ws: FakeWebSocket, msg: object) => ws.onmessage?.({ data: JSON.stringify(msg) });
+  const sent = (ws: FakeWebSocket) => ws.send.mock.calls.map(c => JSON.parse(c[0] as string));
+  const proposal = { t: 'matchProposal', proposalId: 'p1', opponent: 'Bob', rated: true, variant: 'classic', deadline: Date.now() + 30000, confirm: true };
+
+  async function searching() {
+    const ws = await openSocket();
+    useOnlineStore.getState().findOpponent('classic', 'tok');
+    push(ws, { t: 'queue', status: 'searching', variant: 'classic' });
+    return ws;
+  }
+
+  it('signale l’état occupé au serveur, une fois par changement, hors tournoi', async () => {
+    const ws = await searching();
+    useOnlineStore.getState().setAway(true);
+    useOnlineStore.getState().setAway(true);
+    useOnlineStore.getState().setAway(false);
+    expect(sent(ws).filter(m => m.action === 'away')).toEqual([
+      { t: 'queue', action: 'away', away: true },
+      { t: 'queue', action: 'away', away: false },
+    ]);
+    useOnlineStore.setState({ tournamentId: 'T1' });
+    useOnlineStore.getState().setAway(true);
+    expect(sent(ws).filter(m => m.action === 'away')).toHaveLength(2);
+  });
+
+  it('confirmer : envoie l’acceptation ; matchFound ferme la partie contre l’ordinateur', async () => {
+    const ws = await searching();
+    useGameStore.getState().startGame({ mode: 'ai', variant: 'classic', playerCount: 2, diff: 'normal', target: 3, names: ['Moi', 'Ordinateur'] });
+    useOnlineStore.getState().setAway(true);
+    push(ws, proposal);
+    expect(useOnlineStore.getState().proposal).toMatchObject({ id: 'p1', opponent: 'Bob', confirm: true, accepted: false });
+
+    useOnlineStore.getState().acceptProposal();
+    expect(sent(ws).pop()).toEqual({ t: 'queue', action: 'accept', proposalId: 'p1' });
+    expect(useOnlineStore.getState().proposal?.accepted).toBe(true);
+
+    push(ws, { t: 'matchFound', opponent: 'Bob', rated: true });
+    expect(useGameStore.getState().game).toBeNull();
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'found', proposal: null, away: false });
+  });
+
+  it('refuser : la recherche s’arrête, la partie locale continue', async () => {
+    const ws = await searching();
+    useGameStore.getState().startGame({ mode: 'ai', variant: 'classic', playerCount: 2, diff: 'normal', target: 3, names: ['Moi', 'Ordinateur'] });
+    useOnlineStore.getState().setAway(true);
+    push(ws, proposal);
+    useOnlineStore.getState().declineProposal();
+    expect(sent(ws).pop()).toEqual({ t: 'queue', action: 'decline' });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'idle', proposal: null, away: false });
+    expect(useGameStore.getState().game).not.toBeNull();
+    useGameStore.getState().quitGame();
+  });
+
+  it('l’adversaire ne confirme pas : retour en recherche ; sans réponse : recherche arrêtée', async () => {
+    const ws = await searching();
+    push(ws, { ...proposal, confirm: false });
+    expect(useOnlineStore.getState().proposal).toMatchObject({ confirm: false, accepted: true });
+    push(ws, { t: 'queue', status: 'searching', variant: 'classic', requeued: true });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'searching', proposal: null });
+    expect(useNotificationStore.getState().toast).toMatch(/Bob n’a pas confirmé/);
+
+    push(ws, proposal);
+    push(ws, { t: 'queue', status: 'left', reason: 'expired' });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'idle', proposal: null });
+    expect(useNotificationStore.getState().toast).toMatch(/Sans réponse/);
+  });
+
+  it('connexion perdue pendant la partie contre l’ordinateur : pas d’écran d’erreur', async () => {
+    const ws = await searching();
+    useOnlineStore.getState().setAway(true);
+    ws.onclose?.({ code: 1006 });
+    expect(useOnlineStore.getState()).toMatchObject({ status: 'idle', away: false });
+    expect(useNotificationStore.getState().toast).toMatch(/Connexion perdue/);
   });
 });
