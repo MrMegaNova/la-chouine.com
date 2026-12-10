@@ -43,7 +43,7 @@ export function Funnel({ funnel }: { funnel: AdminJourneys['funnel'] }) {
     <div>
       <h3 className="admin-chart-title">Entonnoir des visites</h3>
       <Note>Part des visites qui atteignent chaque étape, et ce qu’il reste par rapport à l’étape précédente.</Note>
-      <table className="admin-table">
+      <div className="admin-scroll"><table className="admin-table admin-table--nums">
         <thead><tr><th /><th>Visites</th><th>Sur le total</th><th>Sur l’étape d’avant</th></tr></thead>
         <tbody>
           {steps.map((s, i) => (
@@ -55,7 +55,7 @@ export function Funnel({ funnel }: { funnel: AdminJourneys['funnel'] }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }
@@ -68,7 +68,7 @@ function GroupTable({ title, rows, labelOf = (l: string) => l }: {
     <div>
       <h3 className="admin-chart-title">{title}</h3>
       {rows.length === 0 ? <Note>Aucune visite.</Note> : (
-        <table className="admin-table">
+        <div className="admin-scroll"><table className="admin-table admin-table--nums">
           <thead><tr><th /><th>Visites</th><th>Rebond</th><th>Ont joué</th><th>Inscrits</th></tr></thead>
           <tbody>
             {rows.map(r => (
@@ -84,7 +84,7 @@ function GroupTable({ title, rows, labelOf = (l: string) => l }: {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </div>
   );
@@ -131,7 +131,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
           <h3 className="admin-chart-title">Pages de sortie</h3>
           <Note>Dernière page vue de la visite. Taux de sortie : part des vues de cette page qui terminent la visite.</Note>
           {data.exits.length === 0 ? <Note>Aucune visite.</Note> : (
-            <table className="admin-table">
+            <div className="admin-scroll"><table className="admin-table admin-table--nums">
               <thead><tr><th /><th>Sorties</th><th>Vues</th><th>Taux</th></tr></thead>
               <tbody>
                 {data.exits.map(e => (
@@ -141,7 +141,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
 
@@ -149,7 +149,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
           <h3 className="admin-chart-title">Pages d’arrivée</h3>
           <Note>Première page de la visite, et part des visites qui s’arrêtent là sans rien faire.</Note>
           {data.entries.length === 0 ? <Note>Aucune visite.</Note> : (
-            <table className="admin-table">
+            <div className="admin-scroll"><table className="admin-table admin-table--nums">
               <thead><tr><th /><th>Visites</th><th>Rebond</th></tr></thead>
               <tbody>
                 {data.entries.map(e => (
@@ -159,7 +159,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
 
@@ -167,7 +167,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
           <h3 className="admin-chart-title">Temps passé par page</h3>
           <Note>Durée médiane, page visible (un onglet en arrière-plan ne compte pas).</Note>
           {data.pageTimes.length === 0 ? <Note>Pas encore de mesure.</Note> : (
-            <table className="admin-table">
+            <div className="admin-scroll"><table className="admin-table admin-table--nums">
               <thead><tr><th /><th>Vues</th><th>Médiane</th></tr></thead>
               <tbody>
                 {data.pageTimes.map(p => (
@@ -177,18 +177,18 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
 
         <div className="panel"><GroupTable title="Par appareil" rows={data.devices} labelOf={l => DEVICES[l] ?? l} /></div>
         <div className="panel"><GroupTable title="Par origine" rows={data.origins} /></div>
 
-        <div className="panel">
+        <div className="panel admin-grid__wide">
           <h3 className="admin-chart-title">Parties</h3>
           <Note>« Quittées » : bouton Quitter ou abandon. « Site quitté » : onglet fermé en pleine partie.</Note>
           {events.games.length === 0 ? <Note>Aucune partie suivie.</Note> : (
-            <table className="admin-table">
+            <div className="admin-scroll"><table className="admin-table admin-table--nums">
               <thead><tr><th /><th>Lancées</th><th>Finies</th><th>Quittées</th><th>Site quitté</th><th>Avant l’abandon</th></tr></thead>
               <tbody>
                 {events.games.map(g => (
@@ -202,7 +202,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
 
@@ -242,7 +242,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
         <h2 className="admin-chart-title">Erreurs JavaScript</h2>
         <Note>Erreurs rencontrées par les visiteurs (trois au plus par page chargée). Actions conservées {Math.round(data.eventRetentionDays / 30.4)} mois.</Note>
         {events.errors.length === 0 ? <Note>Aucune erreur sur la période.</Note> : (
-          <table className="admin-table">
+          <div className="admin-scroll"><table className="admin-table admin-table--nums">
             <thead><tr><th>Message</th><th>Nombre</th><th>Dernière</th></tr></thead>
             <tbody>
               {events.errors.map(e => (
@@ -253,7 +253,7 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </>
