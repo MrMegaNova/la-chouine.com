@@ -11,6 +11,7 @@ import { TurnTimer } from './TurnTimer';
 import { DealerCut } from './DealerCut';
 import { RulesPanel } from './RulesPanel';
 import { ChatPanel } from './ChatPanel';
+import { trackEvent } from '@/analytics/journey';
 import type { ChatMessage } from '@/store/onlineStore';
 import type { ReportReason } from '@/api/client';
 import type { Card, Combo, GameState, HandResult as HandResultType } from '@/game/types';
@@ -78,7 +79,7 @@ export function GameTable({ controller }: { controller?: GameController } = {}) 
   const setChatOpen = chat?.setOpen;
   const closeChat = useCallback(() => setChatOpen?.(false), [setChatOpen]);
   const toggleRules = () => {
-    if (!rulesOpen) setChatOpen?.(false);
+    if (!rulesOpen) { setChatOpen?.(false); trackEvent('rules_open', { where: 'game' }); }
     setRulesOpen(o => !o);
   };
   const toggleChat = () => {

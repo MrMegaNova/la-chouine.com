@@ -333,6 +333,12 @@
 // Une carte de la grille ne s'élargit pas selon son contenu (sinon un tableau
 // au libellé long en sortait) ; le libellé, lui, se coupe avec « … ».
 .admin-grid > * { min-width: 0; }
+// Carte sur toute la largeur de la grille (tableau à nombreuses colonnes, #368).
+.admin-grid__wide { grid-column: 1 / -1; }
+// Un tableau trop large défile dans sa carte au lieu d'en sortir (#368).
+.admin-scroll { overflow-x: auto; }
+// Chiffres et durées sur une ligne : « 516 (55 %) », « 2 min 37 ».
+.admin-table--nums { td:not(:first-child), th:not(:first-child) { white-space: nowrap; } }
 .admin-tile {
   border: 1px solid var(--line);
   border-radius: var(--r);

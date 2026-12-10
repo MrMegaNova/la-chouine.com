@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { oauthApi, type OAuthProvider } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { trackEvent } from '@/analytics/journey';
 
 // Retour de Google, Facebook ou Apple (/connexion/retour) :
 // - ?code=…        compte trouvé : ouverture de la session ;
@@ -60,6 +61,7 @@ export default function OAuthReturn() {
     const { ok, data } = await oauthApi.complete(signup, username.trim());
     setLoading(false);
     if (!ok) { setError(data.error ?? 'Erreur.'); return; }
+    if (provider) trackEvent('signup_done', { method: provider });
     await startSession(data);
     navigate('/profil', { replace: true });
   };

@@ -84,6 +84,25 @@ export default function Privacy() {
           <li>votre pseudo, si vous êtes connecté.</li>
         </ul>
         <p style={P}>
+          Pour comprendre comment le site est utilisé et l'améliorer, nous suivons aussi le
+          parcours d'une visite :
+        </p>
+        <ul style={{ ...P, paddingLeft: 18 }}>
+          <li>
+            un numéro de visite tiré au hasard, gardé par votre navigateur le temps de
+            l'onglet (stockage de session, effacé à sa fermeture), qui relie entre elles les
+            pages d'une même visite ;
+          </li>
+          <li>le temps passé sur chaque page, quand elle est affichée à l'écran ;</li>
+          <li>
+            quelques actions : bouton de l'accueil choisi, partie lancée, terminée ou
+            abandonnée (avec sa variante et le moment de l'abandon), recherche d'un adversaire
+            en ligne et durée d'attente, ouverture des règles, inscription commencée ou
+            terminée, et les messages des erreurs techniques rencontrées. Ces actions sont{' '}
+            <b>conservées 13 mois</b>, sans adresse IP.
+          </li>
+        </ul>
+        <p style={P}>
           Les clics sur l'encart de la page d'accueil (partager, copier le lien, fermer) sont
           seulement comptés, sans rien qui vous identifie. Quand vous fermez l'encart, votre
           navigateur garde ce choix jusqu'au prochain changement de son texte.
@@ -91,7 +110,7 @@ export default function Privacy() {
         <p style={P}>
           Ces informations ne sont ni vendues ni partagées. Pour ne pas être mesuré, activez
           dans votre navigateur l'option « Ne pas me suivre » (Do Not Track) ou le Global
-          Privacy Control : le site n'enregistre alors plus vos visites.
+          Privacy Control : le site n'enregistre alors plus vos visites ni vos actions.
         </p>
 
         <h2 style={H}>Vos droits</h2>

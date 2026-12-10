@@ -302,7 +302,7 @@ export const onlineApi = {
 // ─── Mesure d'audience et tableau de bord (#311) ─────────────────────────────
 
 export const visitsApi = {
-  track: (payload: { path: string; referrer?: string; source?: string }, token?: string | null) =>
+  track: (payload: { path: string; referrer?: string; source?: string; visitId?: string; seq?: number }, token?: string | null) =>
     apiCall<Record<string, never>>('POST', '/visits', payload, token),
 };
 
@@ -373,6 +373,34 @@ export interface AdminGamesStats extends Stamp {
   /** Parties par jour de la semaine (1 = lundi) et heure de début, heure de Paris. */
   heatmap: HeatmapCell[];
   onlineEnds: OnlineEndCounts;
+}
+// Parcours des visiteurs (#368).
+export interface JourneyGroup { label: string; visits: number; bounces: number; played: number; signups: number }
+export interface LabelCount { label: string; count: number }
+export interface AdminJourneys extends Stamp {
+  eventRetentionDays: number;
+  /** `tracked` : visites avec identifiant (les autres sont regroupées par jour). */
+  totals: { visits: number; tracked: number; bounces: number; pages: number; medianMs: number | null };
+  funnel: { visits: number; played: number; finished: number; replayed: number; signup: number; online: number };
+  entries: Array<{ label: string; visits: number; bounces: number }>;
+  exits: Array<{ label: string; exits: number; views: number }>;
+  pageTimes: Array<{ label: string; views: number; medianMs: number }>;
+  devices: JourneyGroup[];
+  origins: JourneyGroup[];
+  events: {
+    games: Array<{ mode: string; difficulty: string | null; started: number; finished: number; quit: number; left: number; abandonMedianS: number | null }>;
+    abandonMoments: LabelCount[];
+    queue: {
+      joins: number; found: number; left: number;
+      leftBy: Array<{ how: 'cancel' | 'leave' | 'error'; count: number }>;
+      foundMedianS: number | null; leftMedianS: number | null;
+      leftWaits: LabelCount[];
+    };
+    homeClicks: LabelCount[];
+    rulesOpens: LabelCount[];
+    signups: { started: number; done: LabelCount[] };
+    errors: Array<LabelCount & { last: string }>;
+  };
 }
 export interface AdminAudience extends Stamp {
   ipRetentionDays: number;
@@ -494,6 +522,8 @@ export const adminApi = {
     apiCall<AdminPlayersStats & { error?: string }>('GET', `/admin/stats/players?days=${days}`, undefined, token),
   gamesStats: (days: number, token: string) =>
     apiCall<AdminGamesStats & { error?: string }>('GET', `/admin/stats/games?days=${days}`, undefined, token),
+  journeys: (days: number, token: string) =>
+    apiCall<AdminJourneys & { error?: string }>('GET', `/admin/stats/journeys?days=${days}`, undefined, token),
   audience: (days: number, token: string) =>
     apiCall<AdminAudience & { error?: string }>('GET', `/admin/stats/audience?days=${days}`, undefined, token),
   site: (token: string) =>
