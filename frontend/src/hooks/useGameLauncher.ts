@@ -3,6 +3,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useGameStore } from '@/store/gameStore';
 import { useOnlineStore } from '@/store/onlineStore';
 import type { Difficulty, GameOpts, Variant } from '@/game/types';
+import { markPlayed } from '@/game/firstGame';
 
 export interface AiSettings {
   variant: Variant;
@@ -33,7 +34,7 @@ export function useGameLauncher() {
     const waiting = online.status === 'searching' && !online.tournamentId;
     if (online.status !== 'idle' && !waiting) return;
     const { game, startGame } = useGameStore.getState();
-    if (!game) startGame(opts);
+    if (!game) { startGame(opts); markPlayed(); } // première partie : voir firstGame (#373)
     navigate('/jeu');
   };
 

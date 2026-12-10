@@ -1,10 +1,13 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PlayingCard } from '@/components/game/PlayingCard';
 import { OnlineCta } from '@/components/online/OnlineCta';
 import { trackEvent } from '@/analytics/journey';
 import { TournamentBanner } from '@/components/tournaments/TournamentBanner';
 import { HomeBanner } from '@/components/HomeBanner';
-import { useGameLauncher } from '@/hooks/useGameLauncher';
+import { DEFAULT_AI_SETTINGS, useGameLauncher } from '@/hooks/useGameLauncher';
+import { hasPlayedBefore } from '@/game/firstGame';
+import { useAuthStore } from '@/store/authStore';
 import type { Card } from '@/game/types';
 
 const FAN_CARDS: Card[] = [
@@ -41,6 +44,13 @@ function HeroFan() {
 
 export default function Home() {
   const { startAI } = useGameLauncher();
+  const user = useAuthStore(s => s.user);
+  const loggedIn = useAuthStore(s => !!s.token);
+  // Toute première partie (#373) : niveau Débutant. Lu après le montage, car le
+  // pré-rendu n'a pas accès au stockage du navigateur.
+  const [firstGame, setFirstGame] = useState(false);
+  useEffect(() => { setFirstGame(!hasPlayedBefore({ user, loggedIn })); }, [user, loggedIn]);
+  const quick = firstGame ? { ...DEFAULT_AI_SETTINGS, diff: 'easy' as const } : DEFAULT_AI_SETTINGS;
 
   return (
     <>
@@ -56,14 +66,14 @@ export default function Home() {
                 La Chouine se joue à deux, avec 32 cartes, des brisques à capturer et des annonces à dénicher. Affrontez l'ordinateur en quelques secondes ou créez un compte pour jouer en ligne et défier vos amis.
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 26 }}>
-                <button type="button" className="btn btn--gold btn--lg" aria-describedby="quick-play-hint" onClick={() => { trackEvent('home_click', { target: 'quick' }); startAI(); }}>
+                <button type="button" className="btn btn--gold btn--lg" aria-describedby="quick-play-hint" onClick={() => { trackEvent('home_click', { target: 'quick' }); startAI(quick); }}>
                   Jouer contre l'ordinateur
                 </button>
                 <Link to="/jouer" className="btn btn--ghost" onClick={() => trackEvent('home_click', { target: 'options' })}>Choisir les options</Link>
                 <Link to="/regles" className="btn btn--ghost" onClick={() => trackEvent('home_click', { target: 'rules' })}>Apprendre les règles</Link>
               </div>
               <p id="quick-play-hint" className="note" style={{ marginTop: 12 }}>
-                La partie démarre aussitôt, sans inscription : à deux, variante classique, niveau Confirmé, en 3 points.
+                La partie démarre aussitôt, sans inscription : à deux, variante classique, {firstGame ? 'niveau Débutant pour votre première partie' : 'niveau Confirmé'}, en 3 points.
               </p>
               <OnlineCta />
               <TournamentBanner style={{ marginTop: 16 }} />

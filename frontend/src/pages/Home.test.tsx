@@ -39,6 +39,7 @@ function renderHome() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   useGameStore.getState().quitGame();
   useAuthStore.setState({ user: null, token: null });
   useOnlineStore.setState({ status: 'idle' });
@@ -47,6 +48,7 @@ afterEach(() => useGameStore.getState().quitGame());
 
 describe('<Home> : jouer en un clic', () => {
   it('lance une partie contre l\'ordinateur avec les réglages par défaut, puis va sur /jeu', async () => {
+    localStorage.setItem('chouine-played', '1'); // déjà joué : réglages habituels
     renderHome();
     await userEvent.click(screen.getByRole('button', CTA));
 
@@ -54,6 +56,27 @@ describe('<Home> : jouer en un clic', () => {
       mode: 'ai', variant: 'classic', playerCount: 2, diff: 'normal', target: 3, names: ['Vous', 'Ordinateur'],
     });
     expect(screen.getByTestId('path')).toHaveTextContent('/jeu');
+  });
+
+  it('toute première partie : niveau Débutant, puis Confirmé ensuite (#373)', async () => {
+    const first = renderHome();
+    expect(screen.getByRole('button', CTA)).toHaveAccessibleDescription(/niveau Débutant pour votre première partie/);
+    await userEvent.click(screen.getByRole('button', CTA));
+    expect(useGameStore.getState().game?.diff).toBe('easy');
+    first.unmount();
+
+    useGameStore.getState().quitGame();
+    renderHome();
+    expect(screen.getByRole('button', CTA)).toHaveAccessibleDescription(/niveau Confirmé/);
+    await userEvent.click(screen.getByRole('button', CTA));
+    expect(useGameStore.getState().game?.diff).toBe('normal');
+  });
+
+  it('un compte qui a déjà des parties n’a pas le niveau Débutant (#373)', async () => {
+    useAuthStore.setState({ token: 't', user: { username: 'Léo', stats: { plays: 0, wins: 0, losses: 0, local: { plays: 4, wins: 1, losses: 3 } } } as never });
+    renderHome();
+    await userEvent.click(screen.getByRole('button', CTA));
+    expect(useGameStore.getState().game?.diff).toBe('normal');
   });
 
   it('nomme le joueur connecté', async () => {
@@ -106,6 +129,7 @@ describe('<Home> : jouer en un clic', () => {
   });
 
   it('décrit les réglages appliqués au bouton', () => {
+    localStorage.setItem('chouine-played', '1');
     renderHome();
     expect(screen.getByRole('button', CTA)).toHaveAccessibleDescription(/variante classique, niveau Confirmé/);
   });
