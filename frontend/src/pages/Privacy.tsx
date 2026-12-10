@@ -86,7 +86,9 @@ export default function Privacy() {
         <p style={P}>
           Les clics sur l'encart de la page d'accueil (partager, copier le lien, fermer) sont
           seulement comptés, sans rien qui vous identifie. Quand vous fermez l'encart, votre
-          navigateur garde ce choix jusqu'au prochain changement de son texte.
+          navigateur garde ce choix jusqu'au prochain changement de son texte. Il retient aussi
+          que vous avez déjà lancé une partie, pour ne proposer le niveau Débutant qu'à la
+          toute première.
         </p>
         <p style={P}>
           Ces informations ne sont ni vendues ni partagées. Pour ne pas être mesuré, activez
