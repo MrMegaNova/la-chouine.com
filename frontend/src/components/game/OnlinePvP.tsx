@@ -9,7 +9,7 @@ import { MatchProposalAlert } from './MatchProposal';
 import { useSecondsLeft } from '@/hooks/useSecondsLeft';
 import { GameTable, type GameController } from './GameTable';
 import { playSound } from '@/sound/sounds';
-import { InviteFriend } from '@/components/InviteFriend';
+import { InviteButton, InviteFriend } from '@/components/InviteFriend';
 import { useNotificationStore } from '@/store/notificationStore';
 
 // Délai de recherche sans adversaire au-delà duquel on propose d'inviter
@@ -330,33 +330,24 @@ export function Waiting({
             {showPlayAI && (
               <section className="panel" style={{ marginBottom: 16, textAlign: 'left' }} aria-labelledby="play-ai-title">
                 <h3 id="play-ai-title" style={{ fontFamily: 'var(--serif)', fontSize: 24, marginBottom: 4 }}>
-                  Jouez en attendant
+                  Personne pour le moment ?
                 </h3>
                 <p style={{ fontSize: 16, marginBottom: 12 }}>
-                  Faites une partie contre l’ordinateur : la recherche continue. Dès qu’un joueur
-                  arrive, vous aurez 30&nbsp;s pour le rejoindre.
+                  La recherche continue pendant que vous jouez contre l’ordinateur ou invitez quelqu’un.
+                  Dès qu’un joueur arrive, vous aurez 30&nbsp;s pour le rejoindre.
                 </p>
                 <button className="btn btn--gold btn--full btn--tap" onClick={onPlayAI}>Jouer contre l’ordinateur</button>
-                <p style={{ fontSize: 14, marginTop: 8, opacity: 0.85 }}>Niveau Confirmé, partie non classée.</p>
+                <p style={{ fontSize: 14, margin: '6px 0 10px', opacity: 0.85 }}>Niveau Confirmé, partie non classée.</p>
+                {canInvite && <InviteButton />}
               </section>
             )}
-            {showInvite && (showPlayAI ? (
-              <details style={{ textAlign: 'left', marginBottom: 16 }}>
-                <summary style={{ cursor: 'pointer', fontWeight: 700, minHeight: 44, display: 'flex', alignItems: 'center' }}>
-                  Ou invitez quelqu’un à vous rejoindre
-                </summary>
-                <InviteFriend
-                  title="Inviter quelqu’un"
-                  intro="Envoyez-lui ce lien : la recherche continue pendant ce temps."
-                />
-              </details>
-            ) : (
+            {showInvite && !showPlayAI && (
               <InviteFriend
                 title="Personne pour le moment ?"
                 intro="Invitez quelqu'un à vous rejoindre : la recherche continue pendant ce temps."
                 style={{ textAlign: 'left' }}
               />
-            ))}
+            )}
             <button className="btn btn--ghost btn--full" onClick={onCancel}>Annuler</button>
           </>
         )}

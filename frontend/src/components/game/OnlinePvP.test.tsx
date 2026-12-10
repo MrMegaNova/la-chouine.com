@@ -69,14 +69,15 @@ describe('<Waiting> : jouer contre l’ordinateur en attendant (#367)', () => {
     />,
   );
 
-  it('propose de jouer passé le seuil ; l’invitation reste accessible dessous', async () => {
+  it('propose de jouer ou d’inviter passé le seuil, dans un seul encart', async () => {
     const onPlayAI = vi.fn();
     renderWith(INVITE_AFTER_S + 1, { onPlayAI });
-    expect(screen.getByRole('heading', { name: 'Jouez en attendant' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Personne pour le moment ?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Jouer contre l’ordinateur' }));
     expect(onPlayAI).toHaveBeenCalledOnce();
-    expect(screen.getByText('Ou invitez quelqu’un à vous rejoindre')).toBeInTheDocument();
-    expect(await screen.findByLabelText('Votre lien')).toHaveValue('la-chouine.com/i/k7m3qx');
+    const invite = screen.getByRole('button', { name: 'Inviter quelqu’un' });
+    await vi.waitFor(() => expect(invite).toBeEnabled());
+    expect(screen.queryByLabelText('Votre lien')).not.toBeInTheDocument();
   });
 
   it('rien avant le seuil', () => {
