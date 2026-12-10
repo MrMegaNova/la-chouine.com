@@ -21,7 +21,7 @@ function setup<S>(initial: S, watch: (store: never, track: never, listen: never,
 }
 
 const match = (over: Partial<GameState> = {}): Partial<GameState> => ({
-  mode: 'ai', variant: 'classic', playerCount: 2, target: 3, scores: [0, 0], handNo: 0, phase: 'cut', viewPlayer: 0, ...over,
+  mode: 'ai', variant: 'classic', diff: 'easy', playerCount: 2, target: 3, scores: [0, 0], handNo: 0, phase: 'cut', viewPlayer: 0, ...over,
 });
 
 describe('parties locales (#368)', () => {
@@ -30,10 +30,10 @@ describe('parties locales (#368)', () => {
     store.setState({ game: match() });
     store.setState({ game: match({ cut: undefined }) }); // un tirage de coupe : pas un nouveau match
     expect(track).toHaveBeenCalledTimes(1);
-    expect(track).toHaveBeenLastCalledWith('game_start', { mode: 'ai', variant: 'classic', players: 2 });
+    expect(track).toHaveBeenLastCalledWith('game_start', { mode: 'ai', variant: 'classic', difficulty: 'easy', players: 2 });
     clock.t = 600_000;
     store.setState({ game: match({ handNo: 4, phase: 'final', scores: [3, 1] }) });
-    expect(track).toHaveBeenLastCalledWith('game_end', { mode: 'ai', variant: 'classic', result: 'win', hands: 4, elapsedS: 600 });
+    expect(track).toHaveBeenLastCalledWith('game_end', { mode: 'ai', variant: 'classic', difficulty: 'easy', result: 'win', hands: 4, elapsedS: 600 });
     store.setState({ game: null }); // « Accueil » après la fin : pas un abandon
     expect(track).toHaveBeenCalledTimes(2);
   });
@@ -54,7 +54,7 @@ describe('parties locales (#368)', () => {
     leave();
     leave();
     expect(track.mock.calls.filter(c => c[0] === 'game_abandon')).toEqual([
-      ['game_abandon', { mode: 'ai', variant: 'classic', hand: 0, phase: 'cut', how: 'leave', elapsedS: 0 }],
+      ['game_abandon', { mode: 'ai', variant: 'classic', difficulty: 'easy', hand: 0, phase: 'cut', how: 'leave', elapsedS: 0 }],
     ]);
   });
 

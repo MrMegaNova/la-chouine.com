@@ -123,7 +123,7 @@ const MOMENTS = ['Coupe', 'Main 1', 'Main 2', 'Main 3', 'Main 4 et +'];
 
 async function eventStats(query, days) {
   const games = await query(`
-    SELECT props->>'mode' AS mode,
+    SELECT props->>'mode' AS mode, props->>'difficulty' AS difficulty,
            COUNT(*) FILTER (WHERE name = 'game_start')::int AS started,
            COUNT(*) FILTER (WHERE name = 'game_end')::int AS finished,
            COUNT(*) FILTER (WHERE name = 'game_abandon' AND props->>'how' = 'quit')::int AS quit,
@@ -132,7 +132,7 @@ async function eventStats(query, days) {
              FILTER (WHERE name = 'game_abandon') AS "abandonMedianS"
     FROM site_events
     WHERE created_at >= ${SINCE} AND name IN ('game_start', 'game_end', 'game_abandon') AND props ? 'mode'
-    GROUP BY 1 ORDER BY started DESC`, [days]);
+    GROUP BY 1, 2 ORDER BY started DESC, 2`, [days]);
 
   const abandons = await query(`
     SELECT props->>'phase' AS phase, (props->>'hand')::int AS hand, COUNT(*)::int AS n

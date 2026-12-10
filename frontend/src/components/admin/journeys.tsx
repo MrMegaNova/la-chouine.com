@@ -15,6 +15,7 @@ const pct = (part: number, whole: number) => {
 };
 const DEVICES: Record<string, string> = { mobile: 'Mobile', tablet: 'Tablette', desktop: 'Ordinateur' };
 const MODES: Record<string, string> = { ai: 'Contre l’ordinateur', friend: 'Entre amis (même appareil)', online: 'En ligne' };
+const LEVELS: Record<string, string> = { easy: 'Débutant', normal: 'Confirmé', hard: 'Expert' };
 const HOME_TARGETS: Record<string, string> = {
   quick: 'Jouer contre l’ordinateur', options: 'Choisir les options', rules: 'Apprendre les règles', online: 'Jouer en ligne',
 };
@@ -192,8 +193,8 @@ export function JourneysTab({ token, days }: { token: string; days: number }) {
               <thead><tr><th /><th>Lancées</th><th>Finies</th><th>Quittées</th><th>Site quitté</th><th>Avant l’abandon</th></tr></thead>
               <tbody>
                 {events.games.map(g => (
-                  <tr key={g.mode}>
-                    <td>{MODES[g.mode] ?? g.mode}</td>
+                  <tr key={`${g.mode}-${g.difficulty}`}>
+                    <td>{MODES[g.mode] ?? g.mode}{g.difficulty && <span style={{ color: MUTED }}> · {LEVELS[g.difficulty] ?? g.difficulty}</span>}</td>
                     <td>{fmt(g.started)}</td>
                     <td>{fmt(g.finished)} <span style={{ color: MUTED }}>({pct(g.finished, g.started)})</span></td>
                     <td>{fmt(g.quit)}</td>

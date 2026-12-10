@@ -68,8 +68,9 @@ test('un événement inconnu est refusé, ses propriétés sont filtrées', () =
   assert.equal(siteEvents.cleanEvent('__proto__', {}), null);
   assert.equal(siteEvents.cleanEvent(42, {}), null);
   assert.deepEqual(
-    siteEvents.cleanEvent('game_start', { mode: 'ai', variant: 'classic', players: 2, rated: false, pseudo: 'x' }),
-    { name: 'game_start', props: { mode: 'ai', variant: 'classic', players: 2, rated: false } });
+    siteEvents.cleanEvent('game_start', { mode: 'ai', variant: 'classic', players: 2, rated: false, difficulty: 'easy', pseudo: 'x' }),
+    { name: 'game_start', props: { mode: 'ai', variant: 'classic', players: 2, rated: false, difficulty: 'easy' } });
+  assert.deepEqual(siteEvents.cleanEvent('game_end', { difficulty: 'impossible' }).props, {});
   assert.deepEqual(
     siteEvents.cleanEvent('game_abandon', { mode: 'pirate', hand: 1.5, phase: 'draw', how: 'quit', elapsedS: -3 }),
     { name: 'game_abandon', props: { phase: 'draw', how: 'quit' } });
@@ -168,7 +169,7 @@ test('parcours : rebond, sorties, temps passé, origine et entonnoir', async () 
   await page(b, 0, PAGE, { source: SRC });
   await page(b, 1, `${PAGE}/jouer`);
   await leave(b, 1, 90_000);
-  await event(b, 'game_start', { mode: 'ai', variant: 'classic', players: 2 }, `${PAGE}/jouer`);
+  await event(b, 'game_start', { mode: 'ai', variant: 'classic', players: 2, difficulty: 'easy' }, `${PAGE}/jouer`);
   await event(b, 'game_end', { mode: 'ai', variant: 'classic', result: 'win', hands: 3 }, `${PAGE}/jouer`);
   await event(b, 'game_start', { mode: 'ai', variant: 'classic', players: 2 }, `${PAGE}/jouer`);
   await event(b, 'game_abandon', { mode: 'ai', variant: 'classic', hand: 2, phase: 'draw', how: 'leave', elapsedS: 200 }, `${PAGE}/jouer`);
@@ -203,8 +204,10 @@ test('parcours : rebond, sorties, temps passé, origine et entonnoir', async () 
   assert.ok(body.funnel.signup >= 1 && body.funnel.online >= 1);
   assert.ok(body.devices.some(d => d.label === 'desktop' && d.visits >= 3));
 
-  const ai = body.events.games.find(g => g.mode === 'ai');
-  assert.ok(ai.started >= 2 && ai.finished >= 1 && ai.left >= 1);
+  const ai = body.events.games.filter(g => g.mode === 'ai');
+  const sum = (k) => ai.reduce((n, g) => n + g[k], 0);
+  assert.ok(sum('started') >= 2 && sum('finished') >= 1 && sum('left') >= 1);
+  assert.ok(ai.find(g => g.difficulty === 'easy')?.started >= 1);
   assert.ok(body.events.abandonMoments.find(m => m.label === 'Main 2').count >= 1);
   assert.deepEqual(body.events.abandonMoments.map(m => m.label), ['Coupe', 'Main 1', 'Main 2', 'Main 3', 'Main 4 et +']);
   assert.ok(body.events.queue.joins >= 1 && body.events.queue.left >= 1);

@@ -388,7 +388,7 @@ export interface AdminJourneys extends Stamp {
   devices: JourneyGroup[];
   origins: JourneyGroup[];
   events: {
-    games: Array<{ mode: string; started: number; finished: number; quit: number; left: number; abandonMedianS: number | null }>;
+    games: Array<{ mode: string; difficulty: string | null; started: number; finished: number; quit: number; left: number; abandonMedianS: number | null }>;
     abandonMoments: LabelCount[];
     queue: {
       joins: number; found: number; left: number;

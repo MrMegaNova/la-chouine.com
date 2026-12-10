@@ -103,7 +103,7 @@ describe('<Admin> en onglets', () => {
       devices: [{ label: 'mobile', visits: 120, bounces: 60, played: 30, signups: 2 }],
       origins: [{ label: '« affiche »', visits: 20, bounces: 5, played: 12, signups: 3 }],
       events: {
-        games: [{ mode: 'ai', started: 60, finished: 30, quit: 10, left: 12, abandonMedianS: 95 }],
+        games: [{ mode: 'ai', difficulty: 'normal', started: 60, finished: 30, quit: 10, left: 12, abandonMedianS: 95 }],
         abandonMoments: [{ label: 'Coupe', count: 4 }, { label: 'Main 1', count: 18 }],
         queue: {
           joins: 10, found: 4, left: 6, foundMedianS: 40, leftMedianS: 75,
@@ -124,7 +124,7 @@ describe('<Admin> en onglets', () => {
     expect(screen.getByText('2 min 05')).toBeInTheDocument(); // durée médiane
     expect(screen.getByText('/regles').closest('tr')).toHaveTextContent('/regles405080 %');
     expect(screen.getByText(/50 visites datent d’avant le suivi des parcours/)).toBeInTheDocument();
-    expect(screen.getByText('Contre l’ordinateur').closest('tr')).toHaveTextContent('6030 (50 %)10121 min 35');
+    expect(screen.getByText('Contre l’ordinateur').closest('tr')).toHaveTextContent('Contre l’ordinateur · Confirmé6030 (50 %)10121 min 35');
     expect(screen.getByText(/10 recherches · 4 adversaires trouvés \(40 %\)/)).toBeInTheDocument();
     expect(screen.getByText(/comptes créés : 4 \(Google\)/)).toBeInTheDocument();
     expect(screen.getByText('x is undefined')).toBeInTheDocument();

@@ -25,15 +25,17 @@ const MODE = oneOf('ai', 'friend', 'online');
 const VARIANT = oneOf('classic', 'mondoubleau');
 const PHASE = oneOf('cut', 'cutReveal', 'draw', 'final');
 const SECONDS = int(0, 24 * 3600);
+// Niveau de l'ordinateur (parties contre l'IA seulement).
+const DIFFICULTY = oneOf('easy', 'normal', 'hard');
 const METHOD = oneOf('email', 'google', 'facebook', 'apple');
 
 const EVENTS = {
   // Bouton de l'accueil : jouer tout de suite, choisir les options, les règles.
   home_click: { target: oneOf('quick', 'options', 'rules', 'online') },
-  game_start: { mode: MODE, variant: VARIANT, players: int(2, 4), rated: bool },
-  game_end: { mode: MODE, variant: VARIANT, result: oneOf('win', 'loss', 'cancelled'), hands: int(1, 99), elapsedS: SECONDS },
+  game_start: { mode: MODE, variant: VARIANT, players: int(2, 4), rated: bool, difficulty: DIFFICULTY },
+  game_end: { mode: MODE, variant: VARIANT, difficulty: DIFFICULTY, result: oneOf('win', 'loss', 'cancelled'), hands: int(1, 99), elapsedS: SECONDS },
   // `how` : bouton « quitter » ou départ du site (onglet fermé, autre site).
-  game_abandon: { mode: MODE, variant: VARIANT, hand: int(0, 99), phase: PHASE, how: oneOf('quit', 'leave'), elapsedS: SECONDS },
+  game_abandon: { mode: MODE, variant: VARIANT, difficulty: DIFFICULTY, hand: int(0, 99), phase: PHASE, how: oneOf('quit', 'leave'), elapsedS: SECONDS },
   queue_join: { variant: VARIANT },
   match_found: { variant: VARIANT, waitedS: SECONDS },
   queue_leave: { variant: VARIANT, waitedS: SECONDS, how: oneOf('cancel', 'error', 'leave') },

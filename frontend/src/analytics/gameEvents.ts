@@ -30,7 +30,8 @@ export function watchLocalGames(
   let startedAt = 0;
   let running = false; // match commencé, ni fini ni abandonné
 
-  const base = (g: GameState) => ({ mode: g.mode, variant: g.variant });
+  // Niveau de l'ordinateur : seulement contre l'IA (#368).
+  const base = (g: GameState) => ({ mode: g.mode, variant: g.variant, ...(g.mode === 'ai' ? { difficulty: g.diff } : {}) });
   const abandon = (g: GameState, how: 'quit' | 'leave') => {
     running = false;
     track('game_abandon', { ...base(g), hand: g.handNo, phase: g.phase, how, elapsedS: seconds(startedAt, now()) });
